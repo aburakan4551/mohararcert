@@ -2,9 +2,9 @@
  * Bulk printing, PDF/ZIP export and final issue of certificates.
  * Certificates whose approvals are incomplete can be selected but are always left out, with the reason shown.
  */
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Printer, FileText, FileArchive, ShieldCheck, Eye } from 'lucide-react';
+import { Printer, FileText, FileArchive, ShieldCheck, Eye, RefreshCw, AlertCircle } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { dbService, templateService } from '../services/db';
 import { getRecipientDisplayName } from '../engine/FieldEngine/FieldEngine';
@@ -18,13 +18,21 @@ import { Button } from '../ui/components/Button';
 import { Badge } from '../ui/feedback/Badge';
 import PageHeader from '../ui/layouts/PageHeader';
 
+const LOAD_TIMEOUT = 45000;
+const TIMEOUT_MESSAGE = 'استغرق الاتصال بالخادم وقتاً أطول من المعتاد.';
+
 export default function PrintCenter() {
     const { user, settings } = useAuth();
     const navigate = useNavigate();
     const [searchParams, setSearchParams] = useSearchParams();
     const batchId = searchParams.get('batch') || '';
 
-    const [certs, setCerts] = useState([]);
+    // null until the first successful load, so an empty list is never assumed
+    const [loaded, setLoaded] = useState(null);
+    const [loading, setLoading] = useState(true);
+    const [loadError, setLoadError] = useState('');
+    const lastRequest = useRef(0);
+    const certs = useMemo(() => loaded || [], [loaded]);
     const [selected, setSelected] = useState(new Set());
     const [letterhead, setLetterhead] = useState(false);
     const [printing, setPrinting] = useState(null);
@@ -32,11 +40,27 @@ export default function PrintCenter() {
     const [excluded, setExcluded] = useState([]);
 
     const load = async () => {
-        const all = await dbService.getAll();
-        // Creators work on their own certificates; approvers see all of them
-        setCerts(sortByBatchOrder(all.filter(c => user.role !== 'CREATOR' || c.createdBy === user.id)));
+        const request = ++lastRequest.current;
+        const isCurrent = () => request === lastRequest.current;
+        let timer;
+        setLoading(true);
+        setLoadError('');
+        try {
+            const all = await Promise.race([
+                dbService.getAll(),
+                new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(TIMEOUT_MESSAGE)), LOAD_TIMEOUT); })
+            ]);
+            if (!Array.isArray(all)) throw new Error('وصل رد غير مكتمل من الخادم.');
+            // Creators work on their own certificates; approvers see all of them
+            if (isCurrent()) setLoaded(sortByBatchOrder(all.filter(c => user.role !== 'CREATOR' || c.createdBy === user.id)));
+        } catch (e) {
+            if (isCurrent()) setLoadError(e.message || 'تعذر الاتصال بالخادم.');
+        } finally {
+            clearTimeout(timer);
+            if (isCurrent()) setLoading(false);
+        }
     };
-    useEffect(() => { load(); }, []);
+    useEffect(() => { load(); return () => { lastRequest.current++; }; }, []);
 
     const batches = useMemo(() => {
         const map = new Map();
@@ -117,7 +141,7 @@ export default function PrintCenter() {
                     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '18px' }}>
                         <select aria-label="الدفعة" value={batchId} onChange={e => setSearchParams(e.target.value ? { batch: e.target.value } : {})}
                             style={{ padding: '8px 12px', border: '1px solid var(--border-strong)', borderRadius: 'var(--radius-md)', background: 'var(--bg-surface)', color: 'var(--text-primary)', fontWeight: 600 }}>
-                            <option value="">كل الشهادات ({certs.length})</option>
+                            <option value="">كل الشهادات{loaded ? ` (${certs.length})` : ''}</option>
                             {batches.map(b => <option key={b.id} value={b.id}>{b.name} ({b.count})</option>)}
                         </select>
                         <label style={radio}><input type="radio" name="mode" checked={!letterhead} onChange={() => setLetterhead(false)} /> النموذج الكامل المعتمد</label>
@@ -145,7 +169,14 @@ export default function PrintCenter() {
             </Card>
 
             <Card>
-                <div style={{ overflowX: 'auto' }}>
+                {loadError && (
+                    <div role="alert" data-testid="load-error" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: '12px', padding: loaded ? '12px 16px' : '40px 16px', color: 'var(--color-danger)', fontSize: 'var(--text-label)', fontWeight: 700 }}>
+                        <AlertCircle size={18} aria-hidden="true" />
+                        <span>{loaded ? 'تعذر تحديث القائمة، والمعروض آخر نسخة وصلت.' : 'تعذر تحميل الشهادات.'} {loadError}</span>
+                        <Button size="sm" variant="outline" leftIcon={RefreshCw} onClick={load}>إعادة المحاولة</Button>
+                    </div>
+                )}
+                <div style={{ overflowX: 'auto' }} aria-busy={loading}>
                     <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                         <thead>
                             <tr style={{ borderBottom: '1px solid var(--border-default)', background: 'var(--bg-subtle)' }}>
@@ -170,7 +201,15 @@ export default function PrintCenter() {
                                     </tr>
                                 );
                             })}
-                            {!visible.length && <tr><td colSpan={6} style={{ ...cell, textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>لا توجد شهادات</td></tr>}
+                            {!visible.length && loading && (
+                                <tr><td colSpan={6} style={{ ...cell, padding: '40px', color: 'var(--text-secondary)', fontWeight: 700 }}>
+                                    <span role="status" data-testid="loading" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px' }}>
+                                        <span aria-hidden="true" style={{ width: '18px', height: '18px', borderRadius: '50%', border: '2px solid var(--border-strong)', borderTopColor: 'var(--color-primary-600)', animation: 'spin 0.8s linear infinite' }} />
+                                        جارٍ تحميل الشهادات...
+                                    </span>
+                                </td></tr>
+                            )}
+                            {!visible.length && !loading && !loadError && <tr><td colSpan={6} style={{ ...cell, textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>لا توجد شهادات</td></tr>}
                         </tbody>
                     </table>
                 </div>
