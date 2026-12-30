@@ -10,7 +10,7 @@ import { useNavigate } from 'react-router-dom';
 import { exportSinglePDF, printElements } from '../utils/pdfExport';
 import TemplateRenderer from '../engine/TemplateRenderer/TemplateRenderer';
 import { buildCertificateContext, getApprovedRenderSettings, resolveCertificateTemplate } from '../engine/CertificateView/certificateView';
-import { getApprovalStage } from '../engine/ApprovalEngine/approvalState';
+import { getApprovalStage, getLostImageBlocker } from '../engine/ApprovalEngine/approvalState';
 import { getRecipientDisplayName } from '../engine/FieldEngine/FieldEngine';
 import {
     Archive, Search, FileText, Download, Printer,
@@ -96,6 +96,8 @@ export default function ArchivePage() {
 
     const handleExport = async () => {
         if (!activeCert) return;
+        const lost = getLostImageBlocker(activeCert);
+        if (lost) return alert(lost);
         setExporting(true);
         try {
             const dispName = getRecipientDisplayName(activeCert);
@@ -110,6 +112,8 @@ export default function ArchivePage() {
 
     const handlePrint = () => {
         if (!activeCert) return;
+        const lost = getLostImageBlocker(activeCert);
+        if (lost) return alert(lost);
         const dispName = getRecipientDisplayName(activeCert);
         auditService.log('PRINT_CERTIFICATE', user, `طباعة أرشيف: ${activeCert.serial}`, activeCert.id);
         printElements([certRef.current], `شهادة — ${dispName}`);

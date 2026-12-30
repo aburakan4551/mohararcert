@@ -14,6 +14,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import { getFieldMeta, resolveFieldValue, resolveDynamicField, getLayerZIndex, formatAddressedName } from '../FieldEngine/FieldEngine';
 import { computeCertificateLayout, ensureCertificateFonts } from '../TypographyEngine/certificateLayout';
 import { useAuth } from '../../context/AuthContext';
+import { isRetiredAsset } from '../../config/retiredAssets';
 
 /* A4 Paper Dimensions at 96dpi */
 const A4_LANDSCAPE_W = 1122.5; // 297mm at 96dpi
@@ -207,7 +208,7 @@ const TemplateRenderer = forwardRef(({ template, dataContext, width = 800, setti
                     const imgWidth  = (field.width  || meta.defaultWidth)  * scale;
                     const imgHeight = (field.height || meta.defaultHeight) * scale;
 
-                    if (!value) return null; // Don't render empty image zones
+                    if (!value || isRetiredAsset(value)) return null; // Don't render empty image zones or removed files
 
                     return (
                         <img

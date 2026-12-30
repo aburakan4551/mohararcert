@@ -3,6 +3,8 @@
  * Nothing here is stored: certificates approved before this module existed are only read.
  */
 
+import { isRetiredAsset, hasRetiredAsset } from '../../config/retiredAssets.js';
+
 export const PARTIES = [
     { id: 'preparer',  label: 'معد المعاملة', stage: 'PENDING_APPROVAL' },
     { id: 'assistant', label: 'المساعد',       stage: 'APPROVED_BY_ASSISTANT' },
@@ -75,7 +77,7 @@ export const getMissingImages = (cert) => {
     const tpl = cert?.frozenTemplate;
     const fields = tpl?.pages?.[0]?.fields || tpl?.fields || [];
     return IMAGE_CHECKS
-        .filter(check => fields.some(f => check.ids.includes(f.fieldId) && !f.hidden) && !check.get(cert))
+        .filter(check => fields.some(f => check.ids.includes(f.fieldId) && !f.hidden) && (!check.get(cert) || isRetiredAsset(check.get(cert))))
         .map(check => check.label);
 };
 
@@ -94,12 +96,17 @@ export const getApprovalStage = (cert) => {
     }
 };
 
+/** An old certificate whose signature file was removed from the site; null when nothing is lost. */
+export const getLostImageBlocker = (cert) => (hasRetiredAsset(cert)
+    ? 'صورة التوقيع الأصلية غير متاحة. يرفعها مدير النظام من «إعدادات الهوية» فتعود الشهادة كما كانت'
+    : null);
+
 /** Why a certificate may not be printed or issued yet; null when it may. */
 export const getPrintBlocker = (cert) => {
     if (cert?.status === 'REJECTED') return 'الطلب مرفوض';
     if (cert?.status === 'RETURNED_FOR_EDIT') return 'مُعادة للتعديل ولم تُرفع من جديد';
     const missing = getSignatures(cert).filter(s => !s.signed).map(s => s.label);
-    if (missing.length === 0 && isFinalized(cert)) return null;
+    if (missing.length === 0 && isFinalized(cert)) return getLostImageBlocker(cert);
     return `لم يكتمل توقيع: ${missing.join('، ')}`;
 };
 

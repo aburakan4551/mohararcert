@@ -7,7 +7,7 @@ import { exportSinglePDF, printElements } from '../utils/pdfExport';
 import { ExportEngine } from '../engine/StudioEngine/ExportEngine';
 import { buildCertificateContext, getApprovedRenderSettings, resolveCertificateTemplate } from '../engine/CertificateView/certificateView';
 import { isFrozen } from '../engine/CertificateView/approvedSnapshot';
-import { getApprovalStage, getMissingImages, canUseLetterhead, formatApprovalTime, STAGE } from '../engine/ApprovalEngine/approvalState';
+import { getApprovalStage, getMissingImages, getLostImageBlocker, canUseLetterhead, formatApprovalTime, STAGE } from '../engine/ApprovalEngine/approvalState';
 import CorrectionDialog from '../components/CorrectionDialog';
 import CorrectionHistory from '../components/CorrectionHistory';
 import SignatureStatus from '../components/SignatureStatus';
@@ -218,6 +218,8 @@ export default function ApprovalDetails() {
     };
 
     const handleExport = async () => {
+        const lost = getLostImageBlocker(cert);
+        if (lost) return alert(lost);
         setExporting(true);
         try {
             await auditService.log('EXPORT_PDF', user, `تصدير PDF عبر محرك التصدير الافتراضي: ${cert.serial}`, cert.id);
@@ -255,6 +257,8 @@ export default function ApprovalDetails() {
     };
 
     const handlePrint = () => {
+        const lost = getLostImageBlocker(cert);
+        if (lost) return alert(lost);
         auditService.log('PRINT_CERTIFICATE', user, `طباعة: ${cert.serial}`, cert.id);
         printElements([certRef.current], `شهادة - ${getRecipientDisplayName(cert)}`);
     };

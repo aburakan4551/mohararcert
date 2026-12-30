@@ -184,10 +184,10 @@ async function runTests() {
         await localProvider.settings.update({
             general_manager_name: 'أ. منصور بن سالم الرشيدي',
             general_manager_title: 'مدير عام فرع وزارة الصحة بمنطقة الحدود الشمالية',
-            general_manager_signature: 'sig_data_1',
+            general_manager_signature: 'data:image/png;base64,c2lnMQ==',
             assistant_planning_name: 'أ. أحمد بن محمد السويلم',
             assistant_planning_title: 'مساعد المدير العام للتخطيط والتحول',
-            assistant_planning_signature: 'sig_data_assistant_1',
+            assistant_planning_signature: 'data:image/png;base64,c2lnMg==',
             official_seal: 'stamp_data_1'
         });
 

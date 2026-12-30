@@ -67,6 +67,13 @@ async function runWorkflowTest() {
             orgSubName: "فرع الحدود الشمالية"
         };
 
+        // Signature images: refused for everyone but the system administrator
+        for (const user of [creatorUser, assistantUser, managerUser]) {
+            sessionStorage.setItem('current_user_session', JSON.stringify(user));
+            const refused = await localProvider.settings.update(testSettingsInput).then(() => false, () => true);
+            assert(refused, `مُنع تغيير صور التوقيع من دور ${user.role}.`);
+        }
+        sessionStorage.setItem('current_user_session', JSON.stringify({ id: 'usr-4', email: 'admin@moh.gov.sa', role: 'SUPER_ADMIN', name: 'يوسف العنزي' }));
         const savedSettings = await localProvider.settings.update(testSettingsInput);
         assert(savedSettings.general_manager_signature === mockGM, "تم حفظ توقيع المدير العام.");
         assert(savedSettings.signature_1 === mockGM, "تمت مزامنة signature_1 مع توقيع المدير العام.");

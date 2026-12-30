@@ -18,7 +18,7 @@ export const hashText = (str) => {
     return `${(h2 >>> 0).toString(36)}${(h1 >>> 0).toString(36)}-${str.length}`;
 };
 
-const mapStrings = (value, fn) => {
+export const mapStrings = (value, fn) => {
     if (typeof value === 'string') return fn(value);
     if (Array.isArray(value)) return value.map(v => mapStrings(v, fn));
     if (value && typeof value === 'object') {

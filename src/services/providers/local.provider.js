@@ -7,8 +7,10 @@
 import { CERTIFICATE_SCREENSHOT_PRESET_SETTINGS } from '../../config/certificatePreset.js';
 import { diagnosticsStore } from '../../utils/diagnosticsStore.js';
 import { applyCorrection, recordCorrection, getRevision, diffRevisions, currentRevision } from '../../engine/CertificateView/correction.js';
-import { packImages, unpackImages } from '../imageVault.js';
+import { packImages, unpackImages, mapStrings } from '../imageVault.js';
+import { isRetiredAsset, hasRetiredAsset, matchRetiredAsset } from '../../config/retiredAssets.js';
 import { sealTemplates, assertLocked, restoreLocked, LOCK_MESSAGE } from '../templateLock.js';
+import { verifyLoginPassword } from '../loginPassword.js';
 import { assertTransition, assertIssuable, isFinalized } from '../../engine/ApprovalEngine/approvalState.js';
 import { createApprovedSnapshot, isFrozen, pinTemplate, missingBackgrounds, readAsDataUrls } from '../../engine/CertificateView/approvedSnapshot.js';
 import {
@@ -132,6 +134,7 @@ class LocalDatabase {
             if (!localStorage.getItem(this.prefix + 'settings')) {
                 localStorage.setItem(this.prefix + 'settings', JSON.stringify(DEFAULT_SETTINGS));
             }
+            this.dropRetiredSettings();
             const templatesKey = this.prefix + 'templates';
             let templates = null;
             try {
@@ -415,6 +418,31 @@ class LocalDatabase {
         }
     }
 
+    // A signature setting that names a removed public file counts as not uploaded
+    dropRetiredSettings() {
+        const key = this.prefix + 'settings';
+        const settings = JSON.parse(localStorage.getItem(key));
+        if (!hasRetiredAsset(settings)) return;
+        localStorage.setItem(key, JSON.stringify(mapStrings(settings, v => (isRetiredAsset(v) ? '' : v))));
+    }
+
+    // Puts the original image back into certificates that still name its removed public file
+    async restoreRetiredImage(dataUrl) {
+        const path = await matchRetiredAsset(dataUrl);
+        if (!path) return 0;
+        const swap = (v) => (v === path ? dataUrl : v);
+        let restored = 0;
+        const certs = this.getItem('certificates').map(c => {
+            if (!hasRetiredAsset(c)) return c;
+            const next = mapStrings(c, swap);
+            if (JSON.stringify(next) === JSON.stringify(c)) return c;
+            restored++;
+            return next;
+        });
+        if (restored) this.setItem('certificates', certs);
+        return restored;
+    }
+
     getSeals() {
         try {
             return JSON.parse(localStorage.getItem(this.prefix + 'template_seals')) || {};
@@ -511,8 +539,8 @@ class LocalDatabase {
             localStorage.setItem(this.prefix + key, JSON.stringify(stored));
         } catch (e) {
             console.error('Storage quota exceeded: ', key, e);
-            // A certificate or approval that was not saved must never look saved
-            if (key === 'certificates') {
+            // A certificate, approval or signature image that was not saved must never look saved
+            if (key === 'certificates' || key === 'settings') {
                 throw new Error('تعذر الحفظ: مساحة تخزين المتصفح ممتلئة. لم تُفقد البيانات المحفوظة سابقاً.');
             }
         }
@@ -551,6 +579,18 @@ const requireSystemAdmin = async (operation, targetId) => {
     throw new Error('هذه الصلاحية لمدير النظام فقط');
 };
 
+// Signature images only the system administrator may upload, replace or delete
+const ADMIN_IMAGES = [
+    { keys: ['general_manager_signature', 'directorSignature', 'signature_1'], label: 'توقيع المدير العام' },
+    { keys: ['assistant_planning_signature', 'visaSignature', 'signature_2'], label: 'تأشيرة مساعد المدير العام' }
+];
+
+const signatureChanges = (current, next) => ADMIN_IMAGES.map(({ keys, label }) => ({
+    label,
+    before: keys.map(k => current[k]).find(Boolean) || '',
+    after: next[keys[0]] || ''
+})).filter(c => c.before !== c.after);
+
 // Saves a new official version. Status, signatures and approval history must come out untouched.
 const saveCorrection = async (id, expectedRevision, action, build) => {
     const user = await requireSystemAdmin('تصحيح شهادة معتمدة', id);
@@ -587,7 +627,7 @@ export const localProvider = {
     // 🔐 AUTH OPERATIONS
     auth: {
         async login(email, password) {
-            if (password !== 'Aa@0555386421') {
+            if (!await verifyLoginPassword(password)) {
                 throw new Error('كلمة المرور المدخلة غير صحيحة');
             }
             const users = db.getItem('users');
@@ -1053,7 +1093,18 @@ export const localProvider = {
                 merged.stamp = newSettings.official_stamp;
             }
 
+            const changes = signatureChanges(current, merged);
+            const admin = changes.length ? await requireSystemAdmin(`تغيير ${changes.map(c => c.label).join(' و')}`, 'settings') : null;
+            if (changes.some(c => c.after && !/^data:image\/(png|jpeg);base64,/.test(c.after))) {
+                throw new Error('صورة التوقيع يجب أن تكون ملف PNG أو JPEG');
+            }
+
             db.setItem('settings', merged);
+            for (const { label, before, after } of changes) {
+                await localProvider.audit.log('SIGNATURE_IMAGE', admin, `${!after ? 'حذف' : before ? 'استبدال' : 'رفع'} ${label}`, 'settings');
+                const restored = await db.restoreRetiredImage(after);
+                if (restored) await localProvider.audit.log('SIGNATURE_IMAGE', admin, `استعادة الصورة الأصلية (${label}) في ${restored} شهادة قديمة`, 'settings');
+            }
             return merged;
         }
     },

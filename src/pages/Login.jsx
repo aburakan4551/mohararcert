@@ -573,7 +573,7 @@ export default function Login() {
                                         disabled={submitting}
                                         onClick={() => {
                                             setEmail(acc.email);
-                                            setPassword('Aa@0555386421');
+                                            setPassword('');
                                             setError('');
                                             logger.auth(`حساب تجريبي: ${acc.email}`);
                                         }}

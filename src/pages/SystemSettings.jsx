@@ -4,9 +4,10 @@
  * Tabs: النصوص الرسمية | المعتمدون والتواقيع | الختم الرسمي | الألقاب الرسمية | الألوان
  */
 
-import React, { useState, useCallback } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { settingService, auditService } from '../services/db';
+import { dbService, settingService, auditService } from '../services/db';
+import { hasRetiredAsset } from '../config/retiredAssets';
 import SignatureUploader from '../components/SignatureUploader';
 import StampManager from '../components/StampManager';
 import {
@@ -29,10 +30,28 @@ const TABS = [
     { id: 'colors', label: 'الألوان', icon: Palette },
 ];
 
+const SIGNATURE_KEYS = [
+    'general_manager_signature', 'directorSignature', 'signature_1',
+    'assistant_planning_signature', 'visaSignature', 'signature_2'
+];
+
+// Optional signature image: only the system administrator sees and changes it (the storage engine enforces the same rule)
+function SignatureImage({ isAdmin, ...uploader }) {
+    if (isAdmin) return <SignatureUploader {...uploader} />;
+    return (
+        <p data-testid="signature-locked" style={{ margin: 0, padding: '14px', borderRadius: 'var(--radius-lg)', border: '1px dashed var(--border-default)', fontSize: '12px', color: 'var(--text-tertiary)' }}>
+            {uploader.value ? 'الصورة مرفوعة.' : 'لم تُرفع صورة بعد.'} المعاينة والتغيير لمدير النظام فقط.
+        </p>
+    );
+}
+
 export default function SystemSettings() {
     const { settings, refreshSettings, user } = useAuth();
 
+    const isAdmin = user?.role === 'SUPER_ADMIN';
+
     const [activeTab, setActiveTab] = useState('texts');
+    const [lostImages, setLostImages] = useState(0);
     const [saving, setSaving] = useState(false);
     const [saved, setSaved] = useState(false);
     const [showSig, setShowSig] = useState({ gm: false, ap: false, os: false });
@@ -77,6 +96,12 @@ export default function SystemSettings() {
         primaryColor: settings?.primaryColor || '#0FA958',
         goldColor: settings?.goldColor || '#D4A017',
     });
+
+    // Old certificates that still name a signature file removed from the site
+    const countLostImages = useCallback(async () => {
+        if (isAdmin) setLostImages((await dbService.getAll()).filter(hasRetiredAsset).length);
+    }, [isAdmin]);
+    useEffect(() => { countLostImages(); }, [countLostImages]);
 
     const set = (key, value) => setFormData(prev => ({ ...prev, [key]: value }));
 
@@ -150,9 +175,11 @@ export default function SystemSettings() {
                 visaName: formData.assistant_planning_name,
                 visaLabel: formData.assistant_planning_title,
             };
+            if (!isAdmin) SIGNATURE_KEYS.forEach(k => { delete payload[k]; });
             await settingService.update(payload);
             await auditService.log('UPDATE_SETTINGS', user, 'تحديث إعدادات الهوية المؤسسية الشاملة');
             await refreshSettings();
+            await countLostImages();
             setSaved(true);
             logger.api('تم حفظ الإعدادات بنجاح');
             setTimeout(() => setSaved(false), 3000);
@@ -302,6 +329,17 @@ export default function SystemSettings() {
                     {/* ─────────────────────────────────────────────────────── */}
                     {activeTab === 'signatories' && (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                            {isAdmin && (
+                                <InfoBanner>
+                                    صورتا التوقيع والتأشيرة اختياريتان، وتُستخدمان في الشهادات التي تُعتمد بعد حفظهما.
+                                    تُحفظان في هذا المتصفح فقط، وهذا ليس تخزيناً محمياً: من يصل إلى هذا الجهاز أو المتصفح قد يصل إليهما.
+                                </InfoBanner>
+                            )}
+                            {lostImages > 0 && (
+                                <div role="alert" data-testid="lost-images" style={{ padding: '12px 16px', borderRadius: 'var(--radius-lg)', background: 'var(--color-warning-bg)', border: '1px solid var(--color-warning-border)', color: 'var(--text-primary)', fontSize: '13px' }}>
+                                    {lostImages} شهادة قديمة تحتاج إلى صورة التوقيع الأصلية. ارفع الملف الأصلي من النسخة الاحتياطية ثم احفظ، فتُستعاد تلقائياً. بعدها يمكنك استبدال الصورة.
+                                </div>
+                            )}
 
                             {/* General Manager */}
                             <Card>
@@ -334,7 +372,9 @@ export default function SystemSettings() {
                                             </FormField>
                                         </div>
                                         <FormField label="التوقيع الرسمي للمدير العام" hint="يُحقن عند الاعتماد النهائي للشهادة">
-                                            <SignatureUploader
+                                            <SignatureImage
+                                                isAdmin={isAdmin}
+                                                label="صورة توقيع المدير العام"
                                                 value={formData.general_manager_signature}
                                                 onChange={v => {
                                                     setFormData(prev => ({
@@ -392,7 +432,9 @@ export default function SystemSettings() {
                                             </FormField>
                                         </div>
                                         <FormField label="توقيع مساعد المدير (التأشيرة)" hint="يُحقن عند التأشير والمراجعة">
-                                            <SignatureUploader
+                                            <SignatureImage
+                                                isAdmin={isAdmin}
+                                                label="صورة تأشيرة مساعد المدير العام"
                                                 value={formData.assistant_planning_signature}
                                                 onChange={v => {
                                                     setFormData(prev => ({

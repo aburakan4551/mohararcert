@@ -7,22 +7,6 @@ export const TEMPLATE_PRESETS = [
     },
 ]
 
-export const DIRECTOR_SIGNATURE_PRESETS = [
-    {
-        id: 'director-signature',
-        name: 'توقيع المدير العام',
-        src: '/preset-assets/signatures/director-signature.jpeg',
-    },
-]
-
-export const VISA_PRESETS = [
-    {
-        id: 'abu-bandar-visa',
-        name: 'تأشيرة أبو بندر',
-        src: '/preset-assets/visas/abu-bandar-visa.png',
-    },
-]
-
 export const STAMP_PRESETS = [
     {
         id: 'institutional-excellence-stamp',
