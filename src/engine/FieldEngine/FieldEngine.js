@@ -83,6 +83,43 @@ export const getFieldMeta = (fieldId) => {
     return SUPPORTED_FIELDS.find(f => f.id === fieldId) || null;
 };
 
+// Neutral marks for design tools: official images are not needed to place a field
+const designMark = (text, width, height) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" font-family="Tahoma, Arial, sans-serif" text-anchor="middle"><rect x="3" y="3" width="${width - 6}" height="${height - 6}" rx="8" fill="none" stroke="#64748b" stroke-width="2" stroke-dasharray="8 6"/><text x="${width / 2}" y="${height / 2 + 9}" font-size="25" fill="#64748b">${text}</text></svg>`
+)}`;
+const DESIGN_MARKS = {
+    director: designMark('توقيع المدير العام', 300, 104),
+    assistant: designMark('توقيع المساعد', 260, 104),
+    official: designMark('التوقيع الرسمي', 260, 104),
+    stamp: designMark('الختم الرسمي', 240, 240)
+};
+
+/**
+ * The only source of signature and stamp images. Before the assistant's approval there are
+ * none; until the final approval only the assistant's; then all of them, from the snapshots.
+ */
+const stageImage = (kind, dataContext) => {
+    const status = dataContext?.status || 'DRAFT';
+    if (status === 'DESIGN') return DESIGN_MARKS[kind];
+    const final = status === 'FINAL_APPROVED' || status === 'ARCHIVED';
+    if (!final && !(status === 'APPROVED_BY_ASSISTANT' && kind === 'assistant')) return '';
+    const snap = dataContext?.certificateSnapshot || {};
+    const manager = dataContext?.managerSnapshot || {};
+    switch (kind) {
+        case 'director':  return manager.directorSignature || snap.signature_1 || '';
+        case 'assistant': return dataContext?.assistantSnapshot?.visaSignature || snap.signature_2 || '';
+        case 'stamp':     return manager.stamp || snap.official_stamp || '';
+        default:          return snap.signature_3 || '';
+    }
+};
+
+const DYNAMIC_IMAGES = {
+    signature_1: 'director', directorSignature: 'director', general_manager_signature: 'director',
+    signature_2: 'assistant', visaSignature: 'assistant', assistant_planning_signature: 'assistant',
+    signature_3: 'official', official_signature: 'official',
+    official_stamp: 'stamp', stamp: 'stamp', official_seal: 'stamp'
+};
+
 /**
  * resolveFieldValue — Single Source of Truth for field value resolution.
  *
@@ -93,8 +130,6 @@ export const getFieldMeta = (fieldId) => {
  * @returns {string|null}     - Resolved display value
  */
 export const resolveFieldValue = (field, meta, dataContext = {}, settings = {}) => {
-    const status = dataContext?.status || 'DRAFT';
-    
     const isDirectorSignature = 
         field.fieldId === 'general_manager_signature' || 
         field.fieldId === 'manager_signature' || 
@@ -127,61 +162,19 @@ export const resolveFieldValue = (field, meta, dataContext = {}, settings = {}) 
         field.bindingKey === 'official_signature' ||
         field.bindingKey === 'signature_3';
 
-    // ─── Rule Gates ───
-    if (isDirectorSignature || isAssistantSignature || isStamp || isOfficialSignature) {
-        console.log(`[APPROVAL FLOW AUDIT - FieldEngine (resolveFieldValue)]`, {
-            'certificate.status': status,
-            'assistantSnapshot exists?': !!(dataContext?.assistantSnapshot),
-            'managerSnapshot exists?': !!(dataContext?.managerSnapshot),
-            'directorSignature source': status === 'DRAFT' ? 'settings' : (status === 'FINAL_APPROVED' || status === 'ARCHIVED' ? 'managerSnapshotOnly' : 'hidden'),
-            'stamp source': status === 'DRAFT' ? 'settings' : (status === 'FINAL_APPROVED' || status === 'ARCHIVED' ? 'managerSnapshotOnly' : 'hidden')
-        });
-    }
-
-    if (status === 'PENDING_APPROVAL' || status === 'RETURNED_FOR_EDIT' || status === 'REJECTED') {
-        if (isDirectorSignature || isAssistantSignature || isStamp || isOfficialSignature) {
-            return null;
-        }
-    } else if (status === 'APPROVED_BY_ASSISTANT') {
-        if (isDirectorSignature || isStamp || isOfficialSignature) {
-            return null;
-        }
-        if (isAssistantSignature) {
-            const assistant = dataContext?.assistantSnapshot || {};
-            const snap = dataContext?.certificateSnapshot || {};
-            return assistant.visaSignature || snap.signature_2 || null;
-        }
-    } else if (status === 'FINAL_APPROVED' || status === 'ARCHIVED') {
-        // Enforce snapshots only (no settings fallback!)
-        const snap = dataContext?.certificateSnapshot || {};
-        const assistant = dataContext?.assistantSnapshot || {};
-        const manager = dataContext?.managerSnapshot || {};
-
-        if (isDirectorSignature) {
-            return manager.directorSignature || snap.signature_1 || null;
-        }
-        if (isAssistantSignature) {
-            return assistant.visaSignature || snap.signature_2 || null;
-        }
-        if (isStamp) {
-            return manager.stamp || snap.official_stamp || null;
-        }
-        if (isOfficialSignature) {
-            return snap.signature_3 || null;
-        }
-    }
+    // ─── Images follow the approval stage only, never the settings ───
+    if (isDirectorSignature) return stageImage('director', dataContext) || null;
+    if (isAssistantSignature) return stageImage('assistant', dataContext) || null;
+    if (isStamp) return stageImage('stamp', dataContext) || null;
+    if (isOfficialSignature) return stageImage('official', dataContext) || null;
 
     // 0. Check certificateSnapshot first for template fields (backward compatibility with GM/Assistant changes)
     const snap = dataContext?.certificateSnapshot || {};
     if (snap && Object.keys(snap).length > 0) {
         if ((field.fieldId === 'general_manager_name' || field.fieldId === 'manager_name') && snap.approver_name) return snap.approver_name;
         if (field.fieldId === 'general_manager_title' && snap.approver_title) return snap.approver_title;
-        if ((field.fieldId === 'general_manager_signature' || field.fieldId === 'manager_signature') && snap.signature_1) return snap.signature_1;
         if ((field.fieldId === 'assistant_planning_name' || field.fieldId === 'assistant_name') && snap.signer_name) return snap.signer_name;
         if (field.fieldId === 'assistant_planning_title' && snap.signer_title) return snap.signer_title;
-        if ((field.fieldId === 'assistant_planning_signature' || field.fieldId === 'assistant_signature') && snap.signature_2) return snap.signature_2;
-        if ((field.fieldId === 'official_stamp' || field.fieldId === 'official_seal') && snap.official_stamp) return snap.official_stamp;
-        if (field.fieldId === 'official_signature' && snap.signature_3) return snap.signature_3;
     }
 
     // 1. Runtime data has highest priority (recipient name, reason, date, serial, qr_code)
@@ -320,50 +313,7 @@ export const formatAddressedName = (displayName, officialTitles = []) => {
  * @returns {string}           - Resolved string value or image base64
  */
 export const resolveDynamicField = (dynamicType, dataContext = {}, settings = {}) => {
-    const status = dataContext?.status || 'DRAFT';
-
-    if (['signature_1', 'signature_2', 'signature_3', 'official_stamp', 'directorSignature', 'visaSignature', 'stamp', 'official_seal', 'general_manager_signature', 'assistant_planning_signature', 'official_signature'].includes(dynamicType)) {
-        console.log(`[APPROVAL FLOW AUDIT - FieldEngine (resolveDynamicField)]`, {
-            'certificate.status': status,
-            'assistantSnapshot exists?': !!(dataContext?.assistantSnapshot),
-            'managerSnapshot exists?': !!(dataContext?.managerSnapshot),
-            'directorSignature source': status === 'DRAFT' ? 'settings' : (status === 'FINAL_APPROVED' || status === 'ARCHIVED' ? 'managerSnapshotOnly' : 'hidden'),
-            'stamp source': status === 'DRAFT' ? 'settings' : (status === 'FINAL_APPROVED' || status === 'ARCHIVED' ? 'managerSnapshotOnly' : 'hidden')
-        });
-    }
-
-    // ─── Status-based gates ───
-    if (status === 'PENDING_APPROVAL' || status === 'RETURNED_FOR_EDIT' || status === 'REJECTED') {
-        if (['signature_1', 'signature_2', 'signature_3', 'official_stamp', 'directorSignature', 'visaSignature', 'stamp', 'official_seal', 'general_manager_signature', 'assistant_planning_signature', 'official_signature'].includes(dynamicType)) {
-            return '';
-        }
-    } else if (status === 'APPROVED_BY_ASSISTANT') {
-        if (['signature_1', 'signature_3', 'official_stamp', 'directorSignature', 'stamp', 'official_seal', 'general_manager_signature', 'official_signature'].includes(dynamicType)) {
-            return '';
-        }
-        if (dynamicType === 'signature_2' || dynamicType === 'visaSignature' || dynamicType === 'assistant_planning_signature') {
-            const assistant = dataContext?.assistantSnapshot || {};
-            const snap = dataContext?.certificateSnapshot || {};
-            return assistant.visaSignature || snap.signature_2 || '';
-        }
-    } else if (status === 'FINAL_APPROVED' || status === 'ARCHIVED') {
-        const snap = dataContext?.certificateSnapshot || {};
-        const assistant = dataContext?.assistantSnapshot || {};
-        const manager = dataContext?.managerSnapshot || {};
-
-        if (dynamicType === 'signature_1' || dynamicType === 'directorSignature' || dynamicType === 'general_manager_signature') {
-            return manager.directorSignature || snap.signature_1 || '';
-        }
-        if (dynamicType === 'signature_2' || dynamicType === 'visaSignature' || dynamicType === 'assistant_planning_signature') {
-            return assistant.visaSignature || snap.signature_2 || '';
-        }
-        if (dynamicType === 'signature_3' || dynamicType === 'official_signature') {
-            return snap.signature_3 || '';
-        }
-        if (dynamicType === 'official_stamp' || dynamicType === 'stamp' || dynamicType === 'official_seal') {
-            return manager.stamp || snap.official_stamp || '';
-        }
-    }
+    if (DYNAMIC_IMAGES[dynamicType]) return stageImage(DYNAMIC_IMAGES[dynamicType], dataContext);
 
     // 1. Read from certificateSnapshot first
     const snap = dataContext?.certificateSnapshot || {};
@@ -387,19 +337,6 @@ export const resolveDynamicField = (dynamicType, dataContext = {}, settings = {}
     if (dynamicType === 'approver_title') {
         return manager.directorTitle || settings.general_manager_title || settings.directorTitle || 'مدير عام فرع وزارة الصحة بالحدود الشمالية';
     }
-    if (dynamicType === 'signature_1') {
-        return manager.directorSignature || settings.general_manager_signature || settings.directorSignature || '';
-    }
-    if (dynamicType === 'signature_2') {
-        return assistant.visaSignature || settings.assistant_planning_signature || settings.visaSignature || '';
-    }
-    if (dynamicType === 'signature_3') {
-        return settings.official_signature || '';
-    }
-    if (dynamicType === 'official_stamp') {
-        return manager.stamp || settings.official_seal || settings.stamp || '';
-    }
-
     return '';
 };
 
@@ -415,10 +352,11 @@ export const buildCertificateSnapshot = (settings = {}) => {
         signer_title: settings.assistant_planning_title || settings.visaLabel || '',
         approver_name: settings.general_manager_name || settings.directorName || '',
         approver_title: settings.general_manager_title || settings.directorTitle || '',
-        signature_1: settings.general_manager_signature || settings.directorSignature || '',
-        signature_2: settings.assistant_planning_signature || settings.visaSignature || '',
-        signature_3: settings.official_signature || '',
-        official_stamp: settings.official_seal || settings.stamp || ''
+        // Filled by the approval engine at the stage where each one is given
+        signature_1: '',
+        signature_2: '',
+        signature_3: '',
+        official_stamp: ''
     };
 };
 

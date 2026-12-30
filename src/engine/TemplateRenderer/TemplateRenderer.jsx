@@ -114,6 +114,7 @@ const TemplateRenderer = forwardRef(({ template, dataContext, width = 800, setti
             }}
             id="certificate-print-wrapper"
             data-orientation={orientation}
+            data-locked={['FINAL_APPROVED', 'ARCHIVED', 'DESIGN'].includes(dataContext?.status) ? undefined : 'true'}
             style={{
                 width: `${width}px`,
                 height: `${height}px`,

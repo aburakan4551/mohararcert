@@ -11,7 +11,7 @@ import { dbService, auditService, notificationService, templateService } from '.
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Save, Send, LayoutTemplate, QrCode, FileSpreadsheet, UserPlus, Database, ChevronLeft, ChevronRight, AlertTriangle, FileText } from 'lucide-react';
 import TemplateRenderer from '../engine/TemplateRenderer/TemplateRenderer';
-import { getRecipientDisplayName, extractPrefixAndName, buildCertificateSnapshot } from '../engine/FieldEngine/FieldEngine';
+import { getRecipientDisplayName, extractPrefixAndName } from '../engine/FieldEngine/FieldEngine';
 import ExcelImporter from '../components/ExcelImporter';
 import NamesImporter from '../components/NamesImporter';
 import { Card, CardHeader, CardContent } from '../ui/cards/Card';
@@ -186,7 +186,7 @@ export default function CreateCertificate() {
                 prefix: finalPrefix,
                 rawName: finalName,
                 nameVerbatim,
-                certificateSnapshot: buildCertificateSnapshot(settings)
+                autoSerial: !serialInput.trim()
             };
 
             let certId = editId;
@@ -226,14 +226,13 @@ export default function CreateCertificate() {
             const batchId = `batch-${Date.now()}`;
             const batchCreatedAt = new Date().toISOString();
 
-            for (let i = 0; i < bulkNames.length; i++) {
-                const row = bulkNames[i];
+            const payloads = bulkNames.map((row, i) => {
                 // Resolve prefix and name using extractPrefixAndName to prevent duplicate prefixes
                 const resolved = resolveName(row.name, row.prefix || formData.prefix, row.verbatim);
                 const finalPrefix = resolved.prefix;
                 const finalName = resolved.rawName;
 
-                const payload = {
+                return {
                     internalTitle: formData.internalTitle ? `${formData.internalTitle} - ${i+1}` : '',
                     recipientName: finalName, // Stored without prefix as requested
                     event: formData.event,
@@ -252,16 +251,11 @@ export default function CreateCertificate() {
                     batchName: formData.internalTitle || formData.event,
                     batchIndex: i,
                     batchCreatedAt,
-                    certificateSnapshot: buildCertificateSnapshot(settings)
+                    autoSerial: true
                 };
-
-                const newCert = await dbService.create(payload);
-                if (submitForApproval) {
-                    await dbService.submitForApproval(newCert.id, user);
-                }
-                setBulkProgress(Math.round(((i + 1) / bulkNames.length) * 100));
-                await new Promise(r => setTimeout(r, 10)); // Prevent thread lock
-            }
+            });
+            await dbService.createMany(payloads, { submit: submitForApproval });
+            setBulkProgress(100);
 
             await auditService.log('BULK_CREATE', user, `إنشاء دفعة من ${bulkNames.length} شهادة (${targetStatus})`);
             alert(`تم ${submitForApproval ? 'إرسال' : 'حفظ'} الدفعة بنجاح! عدد الشهادات: ${bulkNames.length}`);
@@ -294,6 +288,7 @@ export default function CreateCertificate() {
     }
 
     const dataContext = {
+        status: 'DRAFT', // no signature, visa or stamp before the approvals
         recipient_name: previewName,
         recipient_verbatim: mode === 'single' ? nameVerbatim : bulkNames[bulkPreviewIndex]?.verbatim === true,
         certificate_title: 'شهادة شكر وتقدير',
@@ -475,7 +470,7 @@ export default function CreateCertificate() {
                     >
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                             <h3 style={{ fontSize: 'var(--text-label)', fontWeight: 800, color: 'var(--text-muted)' }}>المعاينة الحية التلقائية (Live Fidelity)</h3>
-                            <span style={{ fontSize: '10px', fontWeight: 800, color: 'var(--color-primary-600)', background: 'var(--color-success-bg)', padding: '4px 10px', borderRadius: '6px' }}>Print Ready A4</span>
+                            <span style={{ fontSize: '10px', fontWeight: 800, color: 'var(--color-primary-600)', background: 'var(--color-success-bg)', padding: '4px 10px', borderRadius: '6px' }}>مسودة — بانتظار اعتماد مساعد المدير العام</span>
                         </div>
 
                         <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>

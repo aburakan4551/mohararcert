@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { logger } from '../utils/debug';
-import { dbService, authService } from '../services/db';
+import { dbService } from '../services/db';
 import { IS_TRIAL } from '../config/trialMode';
 
 export default function Login() {
@@ -33,14 +33,7 @@ export default function Login() {
 
     const loadStats = async () => {
         try {
-            const allCerts = await dbService.getAll();
-            const allUsers = await authService.getUsers();
-            
-            const total = allCerts.length;
-            const approved = allCerts.filter(c => ['FINAL_APPROVED', 'APPROVED', 'ARCHIVED'].includes(c.status)).length;
-            const pending = allCerts.filter(c => ['PENDING', 'PENDING_APPROVAL', 'UNDER_REVIEW', 'APPROVED_BY_ASSISTANT'].includes(c.status)).length;
-            const rejected = allCerts.filter(c => ['REJECTED', 'RETURNED_FOR_EDIT'].includes(c.status)).length;
-            const users = allUsers.length;
+            const { total, approved, pending, rejected, users } = await dbService.stats();
             const rateVal = total > 0 ? Math.round((approved / total) * 100) : 0;
             
             setStats({
@@ -60,7 +53,7 @@ export default function Login() {
         loadStats();
         
         // Real-time interval polling
-        const interval = setInterval(loadStats, 1000);
+        const interval = setInterval(loadStats, IS_TRIAL ? 60000 : 1000);
         
         // Listen to storage changes from other tabs
         const handleStorageChange = (e) => {

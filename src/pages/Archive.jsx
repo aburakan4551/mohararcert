@@ -5,12 +5,13 @@
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { dbService, templateService, auditService } from '../services/db';
+import { dbService, templateService } from '../services/db';
 import { useNavigate } from 'react-router-dom';
 import { exportSinglePDF, printElements } from '../utils/pdfExport';
 import TemplateRenderer from '../engine/TemplateRenderer/TemplateRenderer';
 import { buildCertificateContext, getApprovedRenderSettings, resolveCertificateTemplate } from '../engine/CertificateView/certificateView';
 import { getApprovalStage, getLostImageBlocker } from '../engine/ApprovalEngine/approvalState';
+import { isReleased } from '../engine/ApprovalEngine/visibility';
 import { getRecipientDisplayName } from '../engine/FieldEngine/FieldEngine';
 import {
     Archive, Search, FileText, Download, Printer,
@@ -47,7 +48,8 @@ export default function ArchivePage() {
             try {
                 const all  = await dbService.getAll();
                 const tpls = await templateService.getAll();
-                const filtered = all.filter(c => c.status === 'FINAL_APPROVED' || c.status === 'ARCHIVED');
+                // Finally issued certificates, the same list for every user
+                const filtered = all.filter(isReleased);
                 const processed = filtered.map(c => ({
                     ...c,
                     fullDisplayName: getRecipientDisplayName(c)
@@ -101,7 +103,7 @@ export default function ArchivePage() {
         setExporting(true);
         try {
             const dispName = getRecipientDisplayName(activeCert);
-            await auditService.log('EXPORT_PDF', user, `تصدير أرشيف: ${activeCert.serial}`, activeCert.id);
+            await dbService.authorizeOutput([activeCert.id], 'PDF');
             await exportSinglePDF(certRef.current, `شهادة_معتمدة_${dispName}.pdf`);
         } catch (e) {
             alert('خطأ أثناء التصدير: ' + e.message);
@@ -110,13 +112,17 @@ export default function ArchivePage() {
         }
     };
 
-    const handlePrint = () => {
+    const handlePrint = async () => {
         if (!activeCert) return;
         const lost = getLostImageBlocker(activeCert);
         if (lost) return alert(lost);
         const dispName = getRecipientDisplayName(activeCert);
-        auditService.log('PRINT_CERTIFICATE', user, `طباعة أرشيف: ${activeCert.serial}`, activeCert.id);
-        printElements([certRef.current], `شهادة — ${dispName}`);
+        try {
+            await dbService.authorizeOutput([activeCert.id], 'PRINT');
+            printElements([certRef.current], `شهادة — ${dispName}`);
+        } catch (e) {
+            alert(e.message);
+        }
     };
 
     const certData = activeCert ? buildCertificateContext(activeCert) : null;

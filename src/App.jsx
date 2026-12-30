@@ -173,8 +173,8 @@ const getNavItems = (user, canPerform) => {
 
     if (['ASSISTANT_MANAGER', 'GENERAL_MANAGER', 'SUPER_ADMIN'].includes(user.role)) {
         items.push({ to: '/pending', icon: 'Hourglass', label: 'الطلبات المعلقة' });
-        items.push({ to: '/archive', icon: 'Archive', label: 'الأرشيف العام' });
     }
+    items.push({ to: '/archive', icon: 'Archive', label: 'الأرشيف العام' });
 
     items.push({ to: '/print-center', icon: 'Printer', label: 'الطباعة والإصدار الجماعي' });
 

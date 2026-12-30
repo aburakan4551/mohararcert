@@ -1339,3 +1339,8 @@ select.prop-input option { background: #1c2333; color: white; }
 img[src^="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP"] {
   display: inline !important;
 }
+
+/* A certificate without final approval never reaches paper, even through the browser's own print command */
+@media print {
+  [data-locked] { display: none !important; }
+}

@@ -945,6 +945,7 @@ export default function TemplateMapper() {
             updateProgress(15);
 
             const dummyDataContext = {
+                status: 'DESIGN',
                 recipient_name: 'ياسر بن سلمان المطيري',
                 certificate_title: 'شهادة شكر وتقدير',
                 reason: 'لمشاركتكم المتميزة في نجاح مبادرة التحول الرقمي وحوكمة البيانات لوزارة الصحة.',
@@ -2040,7 +2041,7 @@ export default function TemplateMapper() {
                                         }}>
                                             {/* resolveFieldValue: live binding from system-settings when bindingKey is set */}
                                             {(() => {
-                                                const resolved = resolveFieldValue(f, meta, {}, settings);
+                                                const resolved = resolveFieldValue(f, meta, { status: 'DESIGN' }, settings);
                                                 if (resolved) return resolved;
                                                 return f.bindingKey
                                                     ? <span style={{ color: '#f59e0b', fontStyle: 'italic', fontSize: '11px' }}>🔗 {`{{${f.bindingKey}}}`}</span>

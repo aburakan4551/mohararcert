@@ -716,7 +716,7 @@ export default function FormDesigner() {
                                 };
 
                                 const isDynamic = ['signer_name', 'signer_title', 'approver_name', 'approver_title', 'signature_1', 'signature_2', 'signature_3', 'official_stamp'].includes(field.dynamicType || field.name);
-                                const resolvedVal = isDynamic ? resolveDynamicField(field.dynamicType || field.name, {}, settings) : '';
+                                const resolvedVal = isDynamic ? resolveDynamicField(field.dynamicType || field.name, { status: 'DESIGN' }, settings) : '';
 
                                 return (
                                     <div
@@ -834,7 +834,7 @@ export default function FormDesigner() {
                                     { type: 'signature_3', label: '✍️ التوقيع العام', fieldType: 'signature', w: 140, h: 70 },
                                     { type: 'official_stamp', label: '🔷 الختم الرسمي', fieldType: 'stamp', w: 110, h: 110 }
                                 ].map(btn => {
-                                    const previewVal = resolveDynamicField(btn.type, {}, settings);
+                                    const previewVal = resolveDynamicField(btn.type, { status: 'DESIGN' }, settings);
                                     const isImg = btn.fieldType === 'signature' || btn.fieldType === 'stamp';
                                     return (
                                         <button

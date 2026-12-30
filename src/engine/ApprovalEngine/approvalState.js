@@ -26,7 +26,8 @@ const ROLE_FOR_STAGE = {
     APPROVED_BY_ASSISTANT: ['ASSISTANT_MANAGER', 'SUPER_ADMIN'],
     FINAL_APPROVED: ['GENERAL_MANAGER', 'SUPER_ADMIN'],
     RETURNED_FOR_EDIT: ['ASSISTANT_MANAGER', 'GENERAL_MANAGER', 'SUPER_ADMIN'],
-    REJECTED: ['ASSISTANT_MANAGER', 'GENERAL_MANAGER', 'SUPER_ADMIN']
+    REJECTED: ['ASSISTANT_MANAGER', 'GENERAL_MANAGER', 'SUPER_ADMIN'],
+    ARCHIVED: ['SUPER_ADMIN']
 };
 
 const ALLOWED_FROM = {
@@ -96,6 +97,16 @@ export const getApprovalStage = (cert) => {
     }
 };
 
+/** What the certificate is waiting for, shown with every preview before the final approval. */
+const WAITING = {
+    DRAFT: 'بانتظار اعتماد مساعد المدير العام',
+    PENDING_APPROVAL: 'بانتظار اعتماد مساعد المدير العام',
+    APPROVED_BY_ASSISTANT: 'بانتظار اعتماد المدير العام',
+    RETURNED_FOR_EDIT: 'مُعادة للتعديل، ثم تمر بالاعتماد من جديد',
+    REJECTED: 'الطلب مرفوض'
+};
+export const getWaitingMessage = (cert) => WAITING[cert?.status || 'DRAFT'] || null;
+
 /** An old certificate whose signature or stamp file was removed from the site; null when nothing is lost. */
 export const getLostImageBlocker = (cert) => (hasRetiredAsset(cert)
     ? 'صورة التوقيع أو الختم الأصلية غير متاحة. يرفعها مدير النظام من «إعدادات الهوية» فتعود الشهادة كما كانت'
@@ -118,8 +129,8 @@ export const assertTransition = (cert, nextStage, user) => {
             ? `لا يمكن الاعتماد النهائي قبل اكتمال التوقيعات السابقة (${getPrintBlocker(cert) || 'المعاملة معتمدة مسبقاً'})`
             : 'لا يمكن نقل المعاملة إلى هذه المرحلة من حالتها الحالية');
     }
-    const roles = ROLE_FOR_STAGE[nextStage];
-    if (roles && !roles.includes(user?.role)) throw new Error('ليست لديك صلاحية تنفيذ هذا الإجراء على المعاملة');
+    if (nextStage === 'ARCHIVED' && cert.requiresIssue && !cert.issuedAt) throw new Error('تُؤرشف الشهادة بعد إصدارها نهائياً');
+    if (!(ROLE_FOR_STAGE[nextStage] || []).includes(user?.role)) throw new Error('ليست لديك صلاحية تنفيذ هذا الإجراء على المعاملة');
 };
 
 export const assertIssuable = (cert, user) => {

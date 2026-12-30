@@ -93,5 +93,8 @@ export const readSession = (req) => {
   }
 }
 
+/** All trial people, for the engine on the server only. */
+export const trialUsers = () => accounts().map(publicUser)
+
 /** What the browser may know: the signed-in person only. */
 export const publicUser = ({ username, role }) => ({ ...PROFILES[role], email: username, role })

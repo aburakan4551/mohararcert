@@ -74,7 +74,9 @@ async function runWorkflowTest() {
             assert(refused, `مُنع تغيير صور التوقيع من دور ${user.role}.`);
         }
         sessionStorage.setItem('current_user_session', JSON.stringify({ id: 'usr-4', email: 'admin@moh.gov.sa', role: 'SUPER_ADMIN', name: 'يوسف العنزي' }));
-        const savedSettings = await localProvider.settings.update(testSettingsInput);
+        const answer = await localProvider.settings.update(testSettingsInput);
+        assert(!JSON.stringify(answer).includes('base64'), "الإعدادات العامة لا تحمل أي صورة توقيع أو ختم.");
+        const savedSettings = await localProvider.settings.getImages();
         assert(savedSettings.general_manager_signature === mockGM, "تم حفظ توقيع المدير العام.");
         assert(savedSettings.signature_1 === mockGM, "تمت مزامنة signature_1 مع توقيع المدير العام.");
         assert(savedSettings.directorSignature === mockGM, "تمت مزامنة directorSignature مع توقيع المدير العام.");
@@ -94,10 +96,10 @@ async function runWorkflowTest() {
         sessionStorage.setItem('current_user_session', JSON.stringify(creatorUser)); // Login
 
         const loadedSettings = await localProvider.settings.get();
-        assert(loadedSettings.signature_1 === mockGM, "استرجاع signature_1 بنجاح بعد إعادة الدخول.");
-        assert(loadedSettings.signature_2 === mockAssistant, "استرجاع signature_2 بنجاح بعد إعادة الدخول.");
-        assert(loadedSettings.signature_3 === mockOfficial, "استرجاع signature_3 بنجاح بعد إعادة الدخول.");
-        assert(loadedSettings.official_stamp === mockStamp, "استرجاع official_stamp بنجاح بعد إعادة الدخول.");
+        assert(!loadedSettings.signature_1 && loadedSettings.hasImages.signature_1, "صورة signature_1 محفوظة ولا تُرسل للمستخدمين.");
+        assert(!loadedSettings.signature_2 && loadedSettings.hasImages.signature_2, "صورة signature_2 محفوظة ولا تُرسل للمستخدمين.");
+        assert(!loadedSettings.signature_3 && loadedSettings.hasImages.signature_3, "صورة signature_3 محفوظة ولا تُرسل للمستخدمين.");
+        assert(!loadedSettings.official_stamp && loadedSettings.hasImages.official_stamp, "صورة official_stamp محفوظة ولا تُرسل للمستخدمين.");
 
         // ----------------------------------------------------
         // Step 4 & 5: إنشاء شهادة جديدة وإرسالها للمساعد
@@ -121,9 +123,15 @@ async function runWorkflowTest() {
 
         const createdCert = await localProvider.certificates.create(certPayload);
         assert(createdCert.certificateSnapshot !== undefined, "تم إرفاق الـ certificateSnapshot بالشهادة.");
-        assert(createdCert.certificateSnapshot.signature_1 === mockGM, "تم تجميد signature_1 داخل اللقطة.");
-        assert(createdCert.certificateSnapshot.signature_2 === mockAssistant, "تم تجميد signature_2 داخل اللقطة.");
-        assert(createdCert.certificateSnapshot.official_stamp === mockStamp, "تم تجميد الختم داخل اللقطة.");
+        assert(createdCert.certificateSnapshot.signature_1 === '', "المسودة لا تحمل صورة signature_1.");
+        assert(createdCert.certificateSnapshot.signature_2 === '', "المسودة لا تحمل صورة signature_2.");
+        assert(createdCert.certificateSnapshot.official_stamp === '', "المسودة لا تحمل صورة official_stamp.");
+
+        assert(await localProvider.settings.getImages().then(() => false, () => true), "صور التوقيعات والختم لا تُعرض إلا لمدير النظام.");
+        const forged = await localProvider.certificates.create({ id: 'cert-forged', recipientName: 'x', serial: '1', createdBy: creatorUser.id, status: 'FINAL_APPROVED', managerSnapshot: { directorSignature: 'x' }, workflowHistory: [{ stage: 'FINAL_APPROVED' }] });
+        assert(forged.status === 'DRAFT' && !forged.managerSnapshot && !forged.workflowHistory, "لا يمكن إنشاء شهادة معتمدة مباشرة.");
+        assert(await localProvider.certificates.authorizeOutput([createdCert.id], 'PDF').then(() => false, () => true), "التصدير ممنوع في مرحلة المسودة.");
+        await localProvider.certificates.delete('cert-forged');
 
         // إرسال المعاملة للاعتماد
         const submittedCert = await localProvider.certificates.transitionWorkflow(createdCert.id, 'PENDING_APPROVAL', creatorUser);

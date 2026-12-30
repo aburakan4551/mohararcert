@@ -27,6 +27,8 @@ export class ExportEngine {
         } = options;
 
         if (!template) throw new Error("قالب التصميم غير متوفر للتصدير");
+        // DESIGN: a template sample with marks instead of signatures
+        if (!['FINAL_APPROVED', 'ARCHIVED', 'DESIGN'].includes(dataContext?.status)) throw new Error('التصدير متاح بعد اعتماد المدير العام فقط');
 
         const startTimer = performance.now();
         const startMem = (window.performance && window.performance.memory) ? window.performance.memory.usedJSHeapSize : 0;

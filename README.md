@@ -145,7 +145,8 @@
 ### نسخة تجربة المديرين (Netlify Deploy Previews فقط)
 * الدخول والدور والجلسة يتحقق منها الخادم في `netlify/functions`، والرابط كله محمي بكلمة مرور في `netlify/edge-functions`.
 * أنشئ الحسابات بالأمر `npm run trial-accounts -- <مجلد خارج المشروع> [عدد الأيام]`، ثم أضف متغيرات `netlify-secrets.env` في Netlify لسياق Deploy Previews وحده، مع تعليمها كقيم سرية.
-* بيانات الشهادات تبقى في متصفح كل مستخدم ولا تتزامن بين الأجهزة.
+* محرك الاعتماد والشهادات وصور التوقيعات على الخادم (`netlify/lib/engine.mjs`) في مخزن Netlify Blobs خاص، فتنتقل المعاملة بين أجهزة المستخدمين.
+* لا يستلم المتصفح صورة توقيع أو ختم إلا داخل شهادة بلغت مرحلتها. القواعد في `src/engine/ApprovalEngine/visibility.js`، والطلبات المسموحة لكل دور في `netlify/lib/actions.mjs`.
 
 ---
 

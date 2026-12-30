@@ -23,8 +23,8 @@ import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContai
 
 const STATUS_MAP = {
     DRAFT:               { label: 'مسودة',                 variant: 'neutral'  },
-    PENDING_APPROVAL:    { label: 'انتظار تأشير المساعد',  variant: 'warning'  },
-    APPROVED_BY_ASSISTANT:{ label: 'معتمد من المساعد',     variant: 'info'     },
+    PENDING_APPROVAL:    { label: 'بانتظار اعتماد مساعد المدير العام',  variant: 'warning'  },
+    APPROVED_BY_ASSISTANT:{ label: 'بانتظار اعتماد المدير العام',     variant: 'info'     },
     FINAL_APPROVED:      { label: 'معتمد نهائياً',          variant: 'success'  },
     RETURNED_FOR_EDIT:   { label: 'مُعاد للتعديل',          variant: 'danger'   },
     REJECTED:            { label: 'مرفوض',                  variant: 'danger'   },

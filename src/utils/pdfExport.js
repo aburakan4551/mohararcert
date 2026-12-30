@@ -25,6 +25,13 @@ const A4_LANDSCAPE_H_MM = 210
  * Resolves orientation from element's data-orientation attribute or its child.
  * Defaults to 'portrait' for backward compatibility with old templates.
  */
+/** TemplateRenderer marks every certificate that has no final approval. */
+function assertUnlocked(elements) {
+    if (elements.filter(Boolean).some(el => el.dataset?.locked || el.querySelector('[data-locked]'))) {
+        throw new Error('التصدير والطباعة متاحان بعد اعتماد المدير العام فقط')
+    }
+}
+
 function resolveOrientation(element) {
     const attr = element.dataset?.orientation
         || element.querySelector('[data-orientation]')?.dataset?.orientation
@@ -103,6 +110,7 @@ function canvasToPDF(canvas, filename, orientation = 'portrait') {
  * @param {string}      filename
  */
 export async function exportSinglePDF(element, filename = 'شهادة.pdf') {
+    assertUnlocked([element])
     const orientation = resolveOrientation(element)
     const canvas = await captureCleanCanvas(element)
     canvasToPDF(canvas, filename, orientation)
@@ -115,6 +123,7 @@ export async function exportSinglePDF(element, filename = 'شهادة.pdf') {
  * @param {Function}      onProgress  – (done, total) => void
  */
 export async function exportMergedPDF(elements, filename = 'شهادات.pdf', onProgress) {
+    assertUnlocked(elements)
     // Use orientation from the first valid element
     const firstEl = elements.find(Boolean)
     const orientation = firstEl ? resolveOrientation(firstEl) : 'portrait'
@@ -162,6 +171,7 @@ export async function exportSeparatePDFs(items, onProgress) {
  * @param {string}        title
  */
 export function printElements(elements, title = 'طباعة الشهادة') {
+    assertUnlocked(elements)
     // Determine orientation from first valid element
     const firstEl = elements.find(Boolean)
     const orientation = firstEl ? resolveOrientation(firstEl) : 'portrait'
@@ -219,6 +229,7 @@ export function printElements(elements, title = 'طباعة الشهادة') {
  */
 export async function printCertificatePages(nodes, title = 'طباعة الشهادات') {
     if (!nodes.length) throw new Error('لا توجد شهادات للطباعة')
+    assertUnlocked(nodes)
     await ensureCertificateFonts()
 
     const frame = document.createElement('iframe')

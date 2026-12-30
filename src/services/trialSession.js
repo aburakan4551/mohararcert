@@ -1,38 +1,36 @@
-// Browser side of the trial sign-in. The session is a signed cookie that scripts cannot read;
-// the user and role shown here are only ever what the server answers.
-const RECHECK_MS = 10000;
-let last = { user: null, at: 0 };
+// Browser side of the trial server. The session is a signed cookie that scripts cannot read;
+// the user, the role and every certificate are only ever what the server answers.
+import { packWire, unpackWire } from './wire.js';
 
 const call = async (path, options) => {
     let res;
     try {
         res = await fetch(`/api/trial/${path}`, { credentials: 'same-origin', cache: 'no-store', ...options });
     } catch (e) {
-        throw new Error('تعذر الاتصال بخادم الدخول. حاول من جديد.');
+        throw new Error('تعذر الاتصال بالخادم. حاول من جديد.');
     }
     const body = await res.json().catch(() => ({}));
     return { ok: res.ok, status: res.status, body };
 };
 
-const remember = (user) => {
-    last = { user, at: Date.now() };
-    return user;
-};
-
 export const trialLogin = async (username, password) => {
     const { ok, status, body } = await call('login', { method: 'POST', body: JSON.stringify({ username, password }) });
-    if (ok && body.user) return remember(body.user);
+    if (ok && body.user) return body.user;
     throw new Error(status === 429 ? 'محاولات كثيرة. انتظر دقيقة ثم حاول من جديد.' : body.error || 'تعذر تسجيل الدخول');
 };
 
 /** The signed-in user according to the server, or null. */
-export const trialUser = async ({ fresh = false } = {}) => {
-    if (!fresh && last.user && Date.now() - last.at < RECHECK_MS) return last.user;
+export const trialUser = async () => {
     const { ok, body } = await call('session');
-    return remember(ok ? body.user : null);
+    return ok ? body.user : null;
 };
 
-export const trialLogout = async () => {
-    remember(null);
-    await call('session', { method: 'DELETE' });
+export const trialLogout = () => call('session', { method: 'DELETE' });
+
+/** One action on the server, see netlify/lib/actions.mjs. */
+export const trialData = async (action, args = []) => {
+    const { ok, status, body } = await call('data', { method: 'POST', body: JSON.stringify({ action, ...packWire(args) }) });
+    if (ok) return unpackWire(body);
+    if (body.signedOut && window.location.pathname !== '/login') window.location.assign('/login');
+    throw new Error(body.error || (status === 413 ? 'حجم البيانات أكبر من المسموح' : 'تعذر تنفيذ الطلب على الخادم'));
 };

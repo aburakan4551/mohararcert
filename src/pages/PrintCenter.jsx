@@ -6,7 +6,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Printer, FileText, FileArchive, ShieldCheck, Eye } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { dbService, templateService, auditService } from '../services/db';
+import { dbService, templateService } from '../services/db';
 import { getRecipientDisplayName } from '../engine/FieldEngine/FieldEngine';
 import { sortByBatchOrder } from '../engine/CertificateView/certificateView';
 import { getApprovalStage, getMissingImages, getPrintBlocker, canUseLetterhead, STAGE } from '../engine/ApprovalEngine/approvalState';
@@ -67,12 +67,12 @@ export default function PrintCenter() {
         if (!list.length) return;
         setProgress({ done: 0, total: list.length });
         try {
+            await dbService.authorizeOutput(list.map(c => c.id), letterhead ? 'LETTERHEAD-PDF' : kind.toUpperCase());
             const templates = await templateService.getAll();
             const options = { templates, settings, letterhead, onProgress: (done, total) => setProgress({ done, total }) };
             const base = `شهادات-${list.length}${letterhead ? '-ورق-رسمي' : ''}-${new Date().toISOString().slice(0, 10)}`;
             if (kind === 'zip') await exportBatchZIP(list, `${base}.zip`, options);
             else await exportBatchPDF(list, `${base}.pdf`, options);
-            await auditService.log('EXPORT_PDF', user, `تصدير جماعي (${kind.toUpperCase()}) لعدد ${list.length} شهادة`);
         } catch (e) {
             alert('فشل التصدير: ' + e.message);
         } finally {
@@ -91,7 +91,7 @@ export default function PrintCenter() {
         const incomplete = list.filter(c => getMissingImages(c).length).length;
         if (!window.confirm(`تأكيد الإصدار النهائي لعدد ${list.length} شهادة؟${incomplete ? `\n\nتنبيه: ${incomplete} منها تنقصها صورة توقيع أو ختم.` : ''}`)) return;
         try {
-            for (const c of list) await dbService.issue(c.id, user);
+            await dbService.issueMany(list.map(c => c.id), user);
         } catch (e) {
             alert(e.message);
         } finally {

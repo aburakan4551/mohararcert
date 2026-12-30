@@ -11,7 +11,7 @@ import { useAuth } from '../context/AuthContext';
 import { formService, dbService, templateService } from '../services/db';
 import { Button } from '../ui/components/Button';
 import { logger } from '../utils/debug';
-import { buildCertificateSnapshot, resolveDynamicField, getLayerZIndex } from '../engine/FieldEngine/FieldEngine';
+import { resolveDynamicField, getLayerZIndex } from '../engine/FieldEngine/FieldEngine';
 
 const A4_LANDSCAPE_W = 1122.5;
 const A4_LANDSCAPE_H = 793.7;
@@ -139,6 +139,7 @@ export default function FormRenderer({ formId, isPreview = false, onBack }) {
                 reasonText: reasonText,
                 date: date,
                 serial: serial,
+                autoSerial: !(form.fields || []).some(f => f.certificateMapping === 'certificateNumber' && values[f.name]),
                 showQR: true,
                 templateId: form.templateId,
                 formId: form.id,
@@ -147,7 +148,6 @@ export default function FormRenderer({ formId, isPreview = false, onBack }) {
                 formFields: form.fields,
                 formValues: values,
                 frozenTemplate: form.frozenTemplate || template,
-                certificateSnapshot: buildCertificateSnapshot(settings),
                 
                 status: 'DRAFT',
                 createdBy: user.id,
@@ -288,7 +288,7 @@ export default function FormRenderer({ formId, isPreview = false, onBack }) {
                                                 style={{ width: '100%', height: '100%', objectFit: 'contain' }}
                                             />
                                         ) : (
-                                            <span style={{ fontSize: '9px', color: 'var(--text-muted)', fontWeight: 800 }}>{field.label} (غير متوفر)</span>
+                                            <span style={{ fontSize: '9px', color: 'var(--text-muted)', fontWeight: 800 }}>{field.label} (بعد الاعتماد)</span>
                                         )
                                     ) : (
                                         <div style={{

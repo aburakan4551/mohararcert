@@ -6,6 +6,7 @@
 
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { authService, settingService, notificationService, auditService } from '../services/db';
+import { IS_TRIAL } from '../config/trialMode';
 import { logger } from '../utils/debug';
 
 const AuthContext = createContext(null);
@@ -24,8 +25,8 @@ export function AuthProvider({ children }) {
             const currentUser = await authService.getCurrentUser();
             setUser(currentUser);
             
-            const activeSettings = await settingService.get();
-            setSettings(activeSettings);
+            // The trial server answers signed-in people only
+            if (currentUser || !IS_TRIAL) setSettings(await settingService.get());
 
             if (currentUser) {
                 logger.auth(`تمت استعادة جلسة المستخدم بنجاح: ${currentUser.name} (${currentUser.role})`);
@@ -51,6 +52,7 @@ export function AuthProvider({ children }) {
         logger.auth(`محاولة تسجيل دخول للمستخدم: ${email}`);
         try {
             const loggedInUser = await authService.login(email, password);
+            setSettings(await settingService.get());
             setUser(loggedInUser);
             logger.auth(`تم تسجيل الدخول بنجاح للمستخدم: ${loggedInUser.name} (${loggedInUser.role})`);
             

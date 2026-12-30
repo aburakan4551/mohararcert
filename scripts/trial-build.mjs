@@ -1,4 +1,4 @@
-// Vite plugin for the trial build: keeps real names and accounts out of it.
+// Vite plugin for the trial build: keeps real names, accounts, signature images and the browser database out of it.
 // The build fails if any of them is still present.
 import { readFileSync, readdirSync } from 'node:fs'
 import path from 'node:path'
@@ -12,7 +12,7 @@ const REPLACE = [
   ['يوسف العنزي', 'مستخدم تجريبي'],
   ['@moh.gov.sa', '@trial.test']
 ]
-const FORBIDDEN = [...REPLACE.map(([name]) => name), 'aalanazi142']
+const FORBIDDEN = [...REPLACE.map(([name]) => name), 'aalanazi142', 'توقيع تجريبي', 'ختم تجريبي']
 
 export const trialBuild = () => {
   let outDir
@@ -22,6 +22,8 @@ export const trialBuild = () => {
     configResolved(config) { outDir = path.resolve(config.root, config.build.outDir) },
     transform(code, id) {
       if (!/[\\/]src[\\/].*\.jsx?$/.test(id)) return null
+      // The trial has no database in the browser: its engine and data stay on the server
+      if (/providers[\\/]local\.provider\.js$/.test(id)) return { code: 'export const localProvider = null', map: null }
       const next = REPLACE.reduce((text, [from, to]) => text.replaceAll(from, to), code)
       return next === code ? null : { code: next, map: null }
     },

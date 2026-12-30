@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Printer, X } from 'lucide-react';
 import TemplateRenderer from '../engine/TemplateRenderer/TemplateRenderer';
 import { useAuth } from '../context/AuthContext';
-import { templateService, auditService } from '../services/db';
+import { dbService, templateService } from '../services/db';
 import { buildCertificateContext, getApprovedRenderSettings, resolveCertificateTemplate } from '../engine/CertificateView/certificateView';
 import { getPrintBlocker, canUseLetterhead } from '../engine/ApprovalEngine/approvalState';
 import { printCertificatePages } from '../utils/pdfExport';
@@ -31,10 +31,9 @@ export default function CertificatePrintDialog({ certs, letterhead = false, noti
     const handlePrint = async () => {
         setPrinting(true);
         try {
+            await dbService.authorizeOutput(certs.map(c => c.id), onLetterhead ? 'LETTERHEAD' : 'PRINT');
             const nodes = [...pagesRef.current.querySelectorAll('#certificate-print-wrapper')];
             await printCertificatePages(nodes, certs.length === 1 ? `شهادة ${certs[0].serial}` : `شهادات (${certs.length})`);
-            await auditService.log('PRINT_CERTIFICATE', user,
-                `${onLetterhead ? 'طباعة على الورق الرسمي' : 'طباعة النموذج الكامل'}: ${certs.map(c => c.serial).join('، ')}`, certs.length === 1 ? certs[0].id : '');
         } catch (e) {
             alert('تعذرت الطباعة: ' + e.message);
         } finally {

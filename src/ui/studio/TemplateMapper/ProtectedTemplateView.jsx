@@ -13,6 +13,7 @@ import { Card } from '../../cards/Card';
 import { Button } from '../../components/Button';
 
 const SAMPLE = {
+    status: 'DESIGN',
     recipient_name: 'ياسر بن سلمان المطيري', certificate_title: 'شهادة شكر وتقدير',
     reason: 'لمشاركتكم المتميزة في نجاح مبادرة التحول الرقمي وحوكمة البيانات لوزارة الصحة.', serial_number: '202600888'
 };

@@ -5,7 +5,7 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { dbService, auditService, notificationService } from '../services/db';
+import { dbService } from '../services/db';
 import { useNavigate } from 'react-router-dom';
 import { getRecipientDisplayName } from '../engine/FieldEngine/FieldEngine';
 import {
@@ -28,8 +28,8 @@ const QUEUE_STATUS = {
 };
 
 const STAGE_BADGE = {
-    PENDING_APPROVAL:     <Badge variant="warning" dot>بانتظار تأشير المساعد</Badge>,
-    APPROVED_BY_ASSISTANT:<Badge variant="info"    dot>بانتظار اعتماد المدير</Badge>,
+    PENDING_APPROVAL:     <Badge variant="warning" dot>بانتظار اعتماد مساعد المدير العام</Badge>,
+    APPROVED_BY_ASSISTANT:<Badge variant="info"    dot>بانتظار اعتماد المدير العام</Badge>,
 };
 
 export default function PendingApprovals() {
@@ -77,19 +77,12 @@ export default function PendingApprovals() {
         if (!window.confirm(`هل تؤكد اعتماد (${selectedIds.length}) معاملة دفعة واحدة؟`)) return;
         setProcessing(true);
         try {
-            for (const id of selectedIds) {
-                const cert = certs.find(x => x.id === id);
-                const dispName = getRecipientDisplayName(cert);
-                if (user.role === 'ASSISTANT_MANAGER' || (user.role === 'SUPER_ADMIN' && cert.status === 'PENDING_APPROVAL')) {
-                    await dbService.approveByAssistant(id, user, decisionNotes || 'اعتماد جماعي — تأشيرة المساعد');
-                    await auditService.log('APPROVE_CERTIFICATE', user, `تأشيرة جماعية: ${cert.serial}`, id);
-                    await notificationService.create({ userId: 'usr-3', message: `تأشيرة جديدة بانتظار اعتمادك: ${dispName}`, type: 'approve' });
-                } else {
-                    await dbService.approveFinal(id, user, decisionNotes || 'اعتماد نهائي جماعي — المدير العام');
-                    await auditService.log('APPROVE_CERTIFICATE', user, `اعتماد نهائي جماعي: ${cert.serial}`, id);
-                    await notificationService.create({ userId: cert.createdBy, message: `تمت المصادقة النهائية لشهادة: ${dispName}`, type: 'approve' });
-                }
-            }
+            // Each certificate moves from its own stage; the engine checks every one again
+            const idsAt = (status) => selectedIds.filter(id => certs.find(c => c.id === id)?.status === status);
+            const forAssistant = idsAt('PENDING_APPROVAL');
+            const forManager = idsAt('APPROVED_BY_ASSISTANT');
+            if (forAssistant.length) await dbService.transitionMany(forAssistant, 'APPROVED_BY_ASSISTANT', user, decisionNotes || 'اعتماد جماعي — تأشيرة المساعد');
+            if (forManager.length) await dbService.transitionMany(forManager, 'FINAL_APPROVED', user, decisionNotes || 'اعتماد نهائي جماعي — المدير العام');
             setSelectedIds([]);
             setDecisionNotes('');
             await loadQueue();

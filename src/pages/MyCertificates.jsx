@@ -61,8 +61,8 @@ export default function MyCertificates() {
     const getStatusTheme = (status) => {
         switch (status) {
             case 'DRAFT':                 return { variant: 'neutral', label: 'مسودة محلية' };
-            case 'PENDING_APPROVAL':      return { variant: 'info',    label: 'مراجعة المساعد' };
-            case 'APPROVED_BY_ASSISTANT': return { variant: 'warning', label: 'اعتماد المدير' };
+            case 'PENDING_APPROVAL':      return { variant: 'info',    label: 'بانتظار اعتماد مساعد المدير العام' };
+            case 'APPROVED_BY_ASSISTANT': return { variant: 'warning', label: 'بانتظار اعتماد المدير العام' };
             case 'FINAL_APPROVED':        return { variant: 'success', label: 'معتمد نهائياً' };
             case 'RETURNED_FOR_EDIT':     return { variant: 'danger',  label: 'مُعاد للتعديل' };
             case 'REJECTED':              return { variant: 'danger',  label: 'مرفوض' };

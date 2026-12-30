@@ -66,6 +66,7 @@ export default function AuditLogs() {
             case 'CORRECT_APPROVED':    return { variant: 'warning', label: 'تصحيح شهادة معتمدة' };
             case 'RESTORE_REVISION':    return { variant: 'warning', label: 'استعادة نسخة سابقة' };
             case 'SIGNATURE_IMAGE':     return { variant: 'warning', label: 'صورة توقيع' };
+            case 'OUTPUT_BLOCKED':      return { variant: 'danger',  label: 'منع تصدير أو طباعة' };
             case 'ADMIN_ONLY_BLOCKED':  return { variant: 'danger',  label: 'محاولة ممنوعة' };
             case 'APPROVE_CERTIFICATE': return { variant: 'success', label: 'اعتماد إداري' };
             case 'REJECT_CERTIFICATE':  return { variant: 'danger',  label: 'رفض المعاملة' };

@@ -159,7 +159,7 @@ export default function CertificateDesigner() {
                     <div ref={previewRef} style={{ width: '100%', overflow: 'hidden', border: '1px solid var(--border-default)' }}>
                         {template && fields.length > 0 && (
                             <TemplateRenderer template={withFields(template, fields)} width={width}
-                                dataContext={{ ...SAMPLES[sample], recipient_verbatim: true, certificate_title: 'شهادة شكر وتقدير', serial_number: '202600001', date: new Date().toLocaleDateString('ar-SA', { dateStyle: 'long' }) }} />
+                                dataContext={{ status: 'DESIGN', ...SAMPLES[sample], recipient_verbatim: true, certificate_title: 'شهادة شكر وتقدير', serial_number: '202600001', date: new Date().toLocaleDateString('ar-SA', { dateStyle: 'long' }) }} />
                         )}
                     </div>
                 </div>

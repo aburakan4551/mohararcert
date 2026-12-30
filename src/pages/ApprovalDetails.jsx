@@ -1,13 +1,14 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { dbService, templateService, auditService, notificationService } from '../services/db';
+import { dbService, templateService } from '../services/db';
 import TemplateRenderer from '../engine/TemplateRenderer/TemplateRenderer';
 import { exportSinglePDF, printElements } from '../utils/pdfExport';
 import { ExportEngine } from '../engine/StudioEngine/ExportEngine';
 import { buildCertificateContext, getApprovedRenderSettings, resolveCertificateTemplate } from '../engine/CertificateView/certificateView';
 import { isFrozen } from '../engine/CertificateView/approvedSnapshot';
-import { getApprovalStage, getMissingImages, getLostImageBlocker, canUseLetterhead, formatApprovalTime, STAGE } from '../engine/ApprovalEngine/approvalState';
+import { getApprovalStage, getMissingImages, getLostImageBlocker, getWaitingMessage, canUseLetterhead, formatApprovalTime, STAGE } from '../engine/ApprovalEngine/approvalState';
+import { canEdit } from '../engine/ApprovalEngine/visibility';
 import CorrectionDialog from '../components/CorrectionDialog';
 import CorrectionHistory from '../components/CorrectionHistory';
 import SignatureStatus from '../components/SignatureStatus';
@@ -30,8 +31,8 @@ import { Textarea, Label } from '../ui/forms/Input';
 
 const STATUS_MAP = {
     DRAFT:                { label: 'مسودة',                variant: 'neutral' },
-    PENDING_APPROVAL:     { label: 'انتظار تأشير المساعد', variant: 'warning' },
-    APPROVED_BY_ASSISTANT:{ label: 'معتمد من المساعد',     variant: 'info'    },
+    PENDING_APPROVAL:     { label: 'بانتظار اعتماد مساعد المدير العام', variant: 'warning' },
+    APPROVED_BY_ASSISTANT:{ label: 'بانتظار اعتماد المدير العام', variant: 'info'    },
     FINAL_APPROVED:       { label: 'معتمد نهائياً',         variant: 'success' },
     RETURNED_FOR_EDIT:    { label: 'مُعاد للتعديل',         variant: 'danger'  },
     REJECTED:             { label: 'مرفوض',                 variant: 'danger'  },
@@ -112,15 +113,10 @@ export default function ApprovalDetails() {
     const handleApprove = async () => {
         setProcessing(true);
         try {
-            const dispName = getRecipientDisplayName(cert);
             if (user.role === 'ASSISTANT_MANAGER' || (user.role === 'SUPER_ADMIN' && cert.status === 'PENDING_APPROVAL')) {
                 await dbService.approveByAssistant(cert.id, user, comments || 'تم الاعتماد والتأشير بالقبول.');
-                await auditService.log('APPROVE_CERTIFICATE', user, `تأشير المعاملة: ${cert.serial}`, cert.id);
-                await notificationService.create({ userId: 'usr-3', message: `تأشيرة جديدة بانتظار اعتمادك: ${dispName}`, type: 'approve' });
             } else {
                 await dbService.approveFinal(cert.id, user, comments || 'تم الاعتماد النهائي والمصادقة الرسمية.');
-                await auditService.log('APPROVE_CERTIFICATE', user, `اعتماد نهائي: ${cert.serial}`, cert.id);
-                await notificationService.create({ userId: cert.createdBy, message: `تمت المصادقة النهائية لشهادة: ${dispName}`, type: 'approve' });
             }
             setComments('');
             await loadCertDetails();
@@ -136,8 +132,6 @@ export default function ApprovalDetails() {
         setProcessing(true);
         try {
             await dbService.returnForEdit(cert.id, user, comments);
-            await auditService.log('RETURN_FOR_EDIT', user, `إعادة: ${cert.serial}`, cert.id);
-            await notificationService.create({ userId: cert.createdBy, message: `تمت إعادة المعاملة ${cert.serial} للتعديل. الملاحظة: ${comments}`, type: 'pending' });
             setComments('');
             await loadCertDetails();
         } catch (e) {
@@ -153,8 +147,6 @@ export default function ApprovalDetails() {
         setProcessing(true);
         try {
             await dbService.reject(cert.id, user, comments);
-            await auditService.log('REJECT_CERTIFICATE', user, `رفض: ${cert.serial}`, cert.id);
-            await notificationService.create({ userId: cert.createdBy, message: `تم رفض طلب اعتماد شهادة: ${getRecipientDisplayName(cert)}`, type: 'reject' });
             setComments('');
             await loadCertDetails();
         } catch (e) {
@@ -170,15 +162,6 @@ export default function ApprovalDetails() {
 
         const merged = { ...settings };
         const status = cert.status || 'DRAFT';
-
-        if (status === 'DRAFT') {
-            return {
-                ...settings,
-                directorSignature: cert.managerSnapshot?.directorSignature || settings?.directorSignature,
-                visaSignature: cert.assistantSnapshot?.visaSignature || settings?.visaSignature,
-                stamp: cert.managerSnapshot?.stamp || settings?.stamp
-            };
-        }
 
         // Under approval flow: strictly enforce snapshot constraints and eliminate settings fallbacks
         if (!cert.assistantSnapshot) {
@@ -222,8 +205,8 @@ export default function ApprovalDetails() {
         if (lost) return alert(lost);
         setExporting(true);
         try {
-            await auditService.log('EXPORT_PDF', user, `تصدير PDF عبر محرك التصدير الافتراضي: ${cert.serial}`, cert.id);
-            
+            await dbService.authorizeOutput([cert.id], 'PDF');
+
             // certData is the exact context of the on-screen preview (status + approval snapshots)
             await ExportEngine.exportHeadless(
                 template,
@@ -256,11 +239,15 @@ export default function ApprovalDetails() {
         }
     };
 
-    const handlePrint = () => {
+    const handlePrint = async () => {
         const lost = getLostImageBlocker(cert);
         if (lost) return alert(lost);
-        auditService.log('PRINT_CERTIFICATE', user, `طباعة: ${cert.serial}`, cert.id);
-        printElements([certRef.current], `شهادة - ${getRecipientDisplayName(cert)}`);
+        try {
+            await dbService.authorizeOutput([cert.id], 'PRINT');
+            printElements([certRef.current], `شهادة - ${getRecipientDisplayName(cert)}`);
+        } catch (e) {
+            alert(e.message);
+        }
     };
 
     /* ── Loading Skeleton ── */
@@ -341,7 +328,12 @@ export default function ApprovalDetails() {
                 </div>
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                {canUseLetterhead(user) && (
+                {canEdit(cert, user) && (
+                    <Button variant="outline" size="sm" onClick={() => navigate(`/create?id=${cert.id}`)} leftIcon={FilePenLine}>
+                        مراجعة البيانات وتعديلها
+                    </Button>
+                )}
+                {isFinalOrArchived && canUseLetterhead(user) && (
                     <Button variant="outline" size="sm" onClick={() => setLetterheadOpen(true)} leftIcon={Printer}>
                         طباعة على الورق الرسمي
                     </Button>
@@ -388,6 +380,12 @@ export default function ApprovalDetails() {
                 }}>
                     <AlertTriangle size={18} style={{ flexShrink: 0 }} />
                     <span>تنبيه: هذه المعاملة متأثرة بخلل تاريخي في البيانات (فقدان التوقيع أو الختم). تم تجميد الحالة لمنع تلف البيانات الإضافية.</span>
+                </div>
+            )}
+
+            {getWaitingMessage(cert) && (
+                <div role="status" data-testid="waiting" style={{ padding: '12px 20px', borderRadius: '16px', background: 'var(--color-warning-bg)', border: '1px solid var(--color-warning-border)', color: 'var(--text-primary)', fontSize: 'var(--text-body-sm)', fontWeight: 800 }}>
+                    {getWaitingMessage(cert)}. المعاينة فقط متاحة الآن، والتنزيل والطباعة بعد اعتماد المدير العام.
                 </div>
             )}
 

@@ -11,9 +11,12 @@ import { packImages, unpackImages, mapStrings } from '../imageVault.js';
 import { isRetiredAsset, hasRetiredAsset, matchRetiredAsset } from '../../config/retiredAssets.js';
 import { sealTemplates, assertLocked, restoreLocked, LOCK_MESSAGE } from '../templateLock.js';
 import { verifyLoginPassword } from '../loginPassword.js';
-import { trialLogin, trialLogout, trialUser } from '../trialSession.js';
-import { IS_TRIAL, TRIAL_IMAGES } from '../../config/trialMode.js';
-import { assertTransition, assertIssuable, isFinalized } from '../../engine/ApprovalEngine/approvalState.js';
+import { assertTransition, assertIssuable, isFinalized, getPrintBlocker, canUseLetterhead } from '../../engine/ApprovalEngine/approvalState.js';
+import {
+    IMAGE_SETTINGS, publicSettings, withoutEngineKeys, visibleCertificate, voidApprovals,
+    canView, canEdit, isOwner, isReleased, isSystemAdmin
+} from '../../engine/ApprovalEngine/visibility.js';
+import { buildCertificateSnapshot, getRecipientDisplayName } from '../../engine/FieldEngine/FieldEngine.js';
 import { createApprovedSnapshot, isFrozen, pinTemplate, missingBackgrounds, readAsDataUrls } from '../../engine/CertificateView/approvedSnapshot.js';
 import {
     createMinistryTemplate, installMinistryTemplate,
@@ -21,8 +24,7 @@ import {
 } from '../../config/ministryCertificateTemplate.js';
 
 
-// In the trial the server holds the accounts; the browser only ever knows the signed-in one
-const MOCK_USERS = IS_TRIAL ? [] : [
+const MOCK_USERS = [
     { id: 'usr-1', email: 'creator@moh.gov.sa', role: 'CREATOR', name: 'سلمان الرويلي' },
     { id: 'usr-2', email: 'assistant@moh.gov.sa', role: 'ASSISTANT_MANAGER', name: 'مساعد المدير العام للتخطيط' },
     { id: 'usr-2b', email: 'aalanazi142@moh.gov.sa', role: 'ASSISTANT_MANAGER', name: 'مساعد المدير العام للتخطيط' },
@@ -85,8 +87,7 @@ const DEFAULT_SETTINGS = {
         ASSISTANT_MANAGER: ['VIEW_PENDING', 'APPROVE_VISA', 'REJECT_VISA', 'RETURN_VISA'],
         GENERAL_MANAGER: ['VIEW_PENDING', 'APPROVE_FINAL', 'REJECT_FINAL', 'BULK_APPROVE'],
         SUPER_ADMIN: ['*']
-    },
-    ...(IS_TRIAL ? TRIAL_IMAGES : null)
+    }
 };
 
 const SEED_TEMPLATES = [createMinistryTemplate()];
@@ -243,10 +244,10 @@ class LocalDatabase {
                     let changed = false;
 
                     // 1. Repair / Populate missing signatures/stamps in legacy snapshots
-                    const needsRepair = 
+                    const needsRepair = !c.stageRules && (
                         c.status === 'APPROVED_BY_ASSISTANT' || 
                         c.status === 'FINAL_APPROVED' || 
-                        c.status === 'ARCHIVED';
+                        c.status === 'ARCHIVED');
 
                     if (needsRepair) {
                         if (!c.certificateSnapshot) {
@@ -412,7 +413,7 @@ class LocalDatabase {
                 if (correctedCount > 0) {
                     localStorage.setItem(certsKey, JSON.stringify(updatedCerts));
                     console.log(`[Database Migration] Checked and corrected/repaired certificates. Total: ${correctedCount}, Repaired values: ${repairedCount}, Corrupt flagged: ${corruptionFlaggedCount}.`);
-                    window.migratedCertificatesCount = (window.migratedCertificatesCount || 0) + correctedCount;
+                    if (typeof window !== 'undefined') window.migratedCertificatesCount = (window.migratedCertificatesCount || 0) + correctedCount;
                 }
             }
             this.lockApprovedModel();
@@ -576,36 +577,58 @@ const sessionUser = () => {
     }
 };
 
-// Keeps the copies other modules read equal to the server's answer, whatever was in the browser
-const storeTrialUser = (user) => {
-    if (user) {
-        sessionStorage.setItem('current_user_session', JSON.stringify(user));
-        db.setItem('users', [user]);
-    } else {
-        sessionStorage.removeItem('current_user_session');
-    }
-    return user;
-};
-
-// Who is acting: in the trial the server decides, not the caller or the browser's storage
-const actingUser = async (claimed) => {
-    if (!IS_TRIAL) return claimed;
-    const user = storeTrialUser(await trialUser());
-    if (!user) throw new Error('انتهت الجلسة. سجّل الدخول من جديد.');
-    return user;
-};
-
 const requireSystemAdmin = async (operation, targetId) => {
-    const user = await actingUser(sessionUser());
+    const user = sessionUser();
     if (user?.role === 'SUPER_ADMIN') return user;
     await localProvider.audit.log('ADMIN_ONLY_BLOCKED', user, `مُنعت محاولة ${operation}: الصلاحية لمدير النظام فقط`, targetId);
     throw new Error('هذه الصلاحية لمدير النظام فقط');
 };
 
-// Signature images only the system administrator may upload, replace or delete
+// Settings as stored, with the images. Only the engine reads them.
+const storedSettings = () => {
+    try {
+        return { ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem(db.prefix + 'settings')) };
+    } catch (e) {
+        return DEFAULT_SETTINGS;
+    }
+};
+
+const findVisible = (id, user) => {
+    const cert = db.getItem('certificates').find(c => c.id === id);
+    return cert && canView(cert, user) ? cert : null;
+};
+
+const nextFreeSerial = (certs) => String(Math.max(202600001, ...certs.map(c => Number(c.serial)).filter(Number.isSafeInteger)) + 1);
+
+const notify = (userId, message, type) => localProvider.notifications.create({ userId, message, type });
+
+// Recorded with the approval itself, so neither depends on the page that asked for it
+const announceTransition = async (cert, stage, user, comments) => {
+    const name = getRecipientDisplayName(cert);
+    switch (stage) {
+        case 'APPROVED_BY_ASSISTANT':
+            await localProvider.audit.log('APPROVE_CERTIFICATE', user, `تأشير المعاملة: ${cert.serial}`, cert.id);
+            return notify('usr-3', `تأشيرة جديدة بانتظار اعتمادك: ${name}`, 'approve');
+        case 'FINAL_APPROVED':
+            await localProvider.audit.log('APPROVE_CERTIFICATE', user, `اعتماد نهائي: ${cert.serial}`, cert.id);
+            return notify(cert.createdBy, `تمت المصادقة النهائية لشهادة: ${name}`, 'approve');
+        case 'RETURNED_FOR_EDIT':
+            await localProvider.audit.log('RETURN_FOR_EDIT', user, `إعادة: ${cert.serial}`, cert.id);
+            return notify(cert.createdBy, `تمت إعادة المعاملة ${cert.serial} للتعديل. الملاحظة: ${comments}`, 'pending');
+        case 'REJECTED':
+            await localProvider.audit.log('REJECT_CERTIFICATE', user, `رفض: ${cert.serial}`, cert.id);
+            return notify(cert.createdBy, `تم رفض طلب اعتماد شهادة: ${name}`, 'reject');
+        default:
+            return null;
+    }
+};
+
+// Images only the system administrator may upload, replace or delete
 const ADMIN_IMAGES = [
     { keys: ['general_manager_signature', 'directorSignature', 'signature_1'], label: 'توقيع المدير العام' },
-    { keys: ['assistant_planning_signature', 'visaSignature', 'signature_2'], label: 'تأشيرة مساعد المدير العام' }
+    { keys: ['assistant_planning_signature', 'visaSignature', 'signature_2'], label: 'تأشيرة مساعد المدير العام' },
+    { keys: ['official_signature', 'signature_3'], label: 'التوقيع الرسمي العام' },
+    { keys: ['official_seal', 'stamp', 'official_stamp'], label: 'الختم الرسمي' }
 ];
 
 const signatureChanges = (current, next) => ADMIN_IMAGES.map(({ keys, label }) => ({
@@ -650,7 +673,6 @@ export const localProvider = {
     // 🔐 AUTH OPERATIONS
     auth: {
         async login(email, password) {
-            if (IS_TRIAL) return storeTrialUser(await trialLogin(email, password));
             if (!await verifyLoginPassword(password)) {
                 throw new Error('كلمة المرور المدخلة غير صحيحة');
             }
@@ -664,7 +686,6 @@ export const localProvider = {
         },
         async getCurrentUser() {
             try {
-                if (IS_TRIAL) return storeTrialUser(await trialUser({ fresh: true }));
                 const session = sessionStorage.getItem('current_user_session');
                 return session ? JSON.parse(session) : null;
             } catch (e) {
@@ -672,7 +693,6 @@ export const localProvider = {
             }
         },
         async logout() {
-            if (IS_TRIAL) await trialLogout();
             sessionStorage.removeItem('current_user_session');
             return true;
         },
@@ -681,7 +701,6 @@ export const localProvider = {
         },
         async updateUserRole(userId, newRole) {
             await requireSystemAdmin('تغيير دور مستخدم', userId);
-            if (IS_TRIAL) throw new Error('أدوار الحسابات ثابتة في نسخة التجربة');
             const users = db.getItem('users');
             const updated = users.map(u => u.id === userId ? { ...u, role: newRole } : u);
             db.setItem('users', updated);
@@ -691,18 +710,51 @@ export const localProvider = {
 
     // 📋 CERTIFICATES & WORKFLOW PERSISTENCE
     certificates: {
+        // Everyone receives only the certificates, and the parts of them, that their stage allows
         async getAll() {
-            return db.getItem('certificates');
+            const user = sessionUser();
+            return db.getItem('certificates').filter(c => canView(c, user)).map(visibleCertificate);
         },
         async getById(id) {
-            const certs = db.getItem('certificates');
-            return certs.find(c => c.id === id) || null;
+            return visibleCertificate(findVisible(id, sessionUser()));
         },
-        async create(certificate) {
+        // Numbers only: shown on the sign-in page
+        async stats() {
             const certs = db.getItem('certificates');
+            const count = (...statuses) => certs.filter(c => statuses.includes(c.status)).length;
+            return {
+                total: certs.length,
+                approved: count('FINAL_APPROVED', 'APPROVED', 'ARCHIVED'),
+                pending: count('PENDING', 'PENDING_APPROVAL', 'UNDER_REVIEW', 'APPROVED_BY_ASSISTANT'),
+                rejected: count('REJECTED', 'RETURNED_FOR_EDIT'),
+                users: db.getItem('users').length
+            };
+        },
+        // Every certificate starts as a draft without approvals, whatever the caller sends.
+        // autoSerial: the number was proposed by this device and may be moved to the next free one.
+        async create({ autoSerial = false, ...input }) {
+            const certs = db.getItem('certificates');
+            const certificate = withoutEngineKeys(input);
             if (certificate.id && certs.some(c => c.id === certificate.id)) throw new Error('توجد شهادة بالمعرّف نفسه');
+            if (certificate.serial && certs.some(c => String(c.serial) === String(certificate.serial))) {
+                if (!autoSerial) throw new Error(`الرقم التسلسلي ${certificate.serial} مستخدم في شهادة أخرى`);
+                certificate.serial = nextFreeSerial(certs);
+            }
+            if (certificate.formId) {
+                const form = db.getItem('forms').find(f => f.id === certificate.formId);
+                if (form) {
+                    certificate.formFields = form.fields;
+                    certificate.frozenTemplate = form.frozenTemplate || pinTemplate(db.getItem('templates').find(t => t.id === form.templateId));
+                }
+            } else {
+                delete certificate.frozenTemplate; // pinned from the stored templates at submission
+            }
             const newCert = {
                 ...certificate,
+                createdBy: certificate.createdBy || sessionUser()?.id,
+                status: 'DRAFT',
+                stageRules: 1,
+                certificateSnapshot: buildCertificateSnapshot(storedSettings()),
                 id: certificate.id || `cert-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
                 createdAt: new Date().toISOString(),
                 updatedAt: new Date().toISOString()
@@ -716,6 +768,15 @@ export const localProvider = {
 
             return newCert;
         },
+        async createMany(list, { submit = false } = {}, user = sessionUser()) {
+            const ids = [];
+            for (const input of list) {
+                const { id } = await this.create(input);
+                if (submit) await this.transitionWorkflow(id, 'PENDING_APPROVAL', user, 'تم الرفع للمراجعة والاعتماد');
+                ids.push(id);
+            }
+            return ids;
+        },
         async update(id, certificate) {
             const certs = db.getItem('certificates');
             const idx = certs.findIndex(c => c.id === id);
@@ -725,30 +786,40 @@ export const localProvider = {
             if (['PENDING_APPROVAL', 'APPROVED_BY_ASSISTANT', 'FINAL_APPROVED', 'ARCHIVED'].includes(existing.status)) {
                 throw new Error('لا يمكن تعديل معاملة مرفوعة للاعتماد أو معتمدة. يلزم إعادتها للتعديل أولاً.');
             }
+            if (!canEdit(existing, sessionUser())) throw new Error('ليست لديك صلاحية تعديل هذه المعاملة');
+            const { autoSerial, id: ignoredId, createdBy, creatorName, createdAt, formId, formFields, frozenTemplate, certificateSnapshot, ...changes } = withoutEngineKeys(certificate);
+            if (changes.serial && certs.some(c => c.id !== id && String(c.serial) === String(changes.serial))) {
+                throw new Error(`الرقم التسلسلي ${changes.serial} مستخدم في شهادة أخرى`);
+            }
             const updatedCert = {
                 ...existing,
-                ...certificate,
+                ...changes,
+                status: changes.status === 'DRAFT' ? 'DRAFT' : existing.status,
                 updatedAt: new Date().toISOString()
             };
             certs[idx] = updatedCert;
             db.setItem('certificates', certs);
-            return updatedCert;
+            return visibleCertificate(updatedCert);
         },
         async delete(id) {
             const certs = db.getItem('certificates');
-            if (isFinalized(certs.find(c => c.id === id))) await requireSystemAdmin('حذف شهادة معتمدة', id);
+            const cert = certs.find(c => c.id === id);
+            if (!cert) return true;
+            if (isFinalized(cert)) await requireSystemAdmin('حذف شهادة معتمدة', id);
+            else if (!canEdit(cert, sessionUser())) await requireSystemAdmin('حذف معاملة', id);
             const filtered = certs.filter(c => c.id !== id);
             db.setItem('certificates', filtered);
             return true;
         },
-        async transitionWorkflow(id, nextStage, claimedUser, comments = '') {
-            const user = await actingUser(claimedUser);
+        async transitionWorkflow(id, nextStage, user, comments = '') {
             const certs = db.getItem('certificates');
             const idx = certs.findIndex(c => c.id === id);
             if (idx === -1) throw new Error('الشهادة غير موجودة');
 
             const cert = certs[idx];
+            if (!canView(cert, user)) throw new Error('المعاملة غير متاحة لك في مرحلتها الحالية');
             assertTransition(cert, nextStage, user);
+            if (nextStage === 'PENDING_APPROVAL' && !isOwner(cert, user) && !isSystemAdmin(user)) throw new Error('يرفع المعاملة للاعتماد معدّها أو مدير النظام فقط');
             const history = cert.workflowHistory || [];
             const newHistoryItem = {
                 stage: nextStage,
@@ -759,15 +830,16 @@ export const localProvider = {
                 comments: comments
             };
 
+            const voids = nextStage === 'RETURNED_FOR_EDIT' || nextStage === 'REJECTED';
             const updatedCert = {
-                ...cert,
+                ...(voids ? voidApprovals(cert, { user, reason: comments, stage: cert.status }) : cert),
                 status: nextStage,
                 comments: comments,
                 workflowHistory: [...history, newHistoryItem],
                 updatedAt: new Date().toISOString()
             };
 
-            const settings = JSON.parse(localStorage.getItem(db.prefix + 'settings')) || DEFAULT_SETTINGS;
+            const settings = storedSettings();
 
             // The design under approval is fixed at submission: later template versions do not reach it
             if (nextStage === 'PENDING_APPROVAL' && !cert.formId) {
@@ -783,6 +855,7 @@ export const localProvider = {
                     visaSignature: settings.visaSignature,
                     approvedAt: new Date().toISOString()
                 };
+                updatedCert.certificateSnapshot = { ...cert.certificateSnapshot, signature_2: settings.visaSignature || '' };
             }
 
             // 🚨 Complete Immutable Manager & Layout Snapshots (Final Approval Seal)
@@ -805,6 +878,12 @@ export const localProvider = {
                     approvedAt: new Date().toISOString()
                 };
                 updatedCert.requiresIssue = true;
+                updatedCert.certificateSnapshot = {
+                    ...cert.certificateSnapshot,
+                    signature_1: settings.directorSignature || '',
+                    signature_3: settings.official_signature || '',
+                    official_stamp: settings.stamp || ''
+                };
 
                 // Frozen Bounding layout and dynamic elements capture (Self-contained Snapshot)
                 if (activeTpl) {
@@ -825,7 +904,30 @@ export const localProvider = {
                 // The approval is already saved; a failed copy is retried on the next start
                 await db.embedBackgrounds().catch(e => console.error('Failed to embed certificate backgrounds: ', e));
             }
-            return updatedCert;
+            await announceTransition(updatedCert, nextStage, user, comments);
+            return visibleCertificate(updatedCert);
+        },
+        async transitionMany(ids, nextStage, user, comments = '') {
+            for (const id of ids) await this.transitionWorkflow(id, nextStage, user, comments);
+            return ids.length;
+        },
+        async issueMany(ids, user) {
+            for (const id of ids) await this.issue(id, user);
+            return ids.length;
+        },
+        // Asked before every download and print. Refused until the final approval, and always recorded.
+        async authorizeOutput(ids, kind, user = sessionUser()) {
+            const label = { PDF: 'تصدير PDF', ZIP: 'تصدير ZIP', PRINT: 'طباعة النموذج الكامل', LETTERHEAD: 'طباعة على الورق الرسمي', 'LETTERHEAD-PDF': 'تصدير نسخة الورق الرسمي' }[kind];
+            if (!label || !ids?.length) throw new Error('طلب غير صالح');
+            if (kind.startsWith('LETTERHEAD') && !canUseLetterhead(user)) throw new Error('الطباعة على الورق الرسمي غير متاحة لدورك');
+            const certs = ids.map(id => findVisible(id, user));
+            const refused = certs.find(c => !c || getPrintBlocker(c));
+            if (refused !== undefined) {
+                await localProvider.audit.log('OUTPUT_BLOCKED', user, `مُنعت محاولة ${label}${refused ? ` للمعاملة ${refused.serial}` : ''} قبل الاعتماد النهائي`, refused?.id || '');
+                throw new Error(refused ? `الشهادة ${refused.serial}: ${getPrintBlocker(refused)}` : 'الشهادة غير متاحة');
+            }
+            await localProvider.audit.log(kind === 'PRINT' || kind === 'LETTERHEAD' ? 'PRINT_CERTIFICATE' : 'EXPORT_PDF', user, `${label}: ${certs.map(c => c.serial).join('، ').slice(0, 600)}`, ids.length === 1 ? ids[0] : '');
+            return true;
         },
         // input: { values, formValues, styles } – see engine/CertificateView/correction.js
         async correct(id, input, { reason = '', expectedRevision } = {}) {
@@ -838,11 +940,11 @@ export const localProvider = {
             });
         },
         // Final issue: a recorded act after all signatures; the approved content is not touched
-        async issue(id, claimedUser) {
-            const user = await actingUser(claimedUser);
+        async issue(id, user) {
             const certs = db.getItem('certificates');
             const idx = certs.findIndex(c => c.id === id);
             if (idx === -1) throw new Error('الشهادة غير موجودة');
+            if (!canView(certs[idx], user) || isReleased(certs[idx])) throw new Error('الشهادة صادرة نهائياً من قبل أو غير متاحة لك');
             assertIssuable(certs[idx], user);
 
             const issuedAt = new Date().toISOString();
@@ -1065,18 +1167,18 @@ export const localProvider = {
 
     // ⚙️ SYSTEM SETTINGS
     settings: {
+        // Signature and stamp images are never part of this: see getImages
         async get() {
-            try {
-                const stored = JSON.parse(localStorage.getItem(db.prefix + 'settings'));
-                if (!stored) return DEFAULT_SETTINGS;
-                // ── Migration: merge with DEFAULT_SETTINGS so new keys are always present ──
-                return { ...DEFAULT_SETTINGS, ...stored };
-            } catch (e) {
-                return DEFAULT_SETTINGS;
-            }
+            return publicSettings(storedSettings());
         },
-        async update(newSettings) {
-            const current = await this.get();
+        // For the identity settings page of the system administrator only
+        async getImages() {
+            await requireSystemAdmin('عرض صور التوقيعات والختم', 'settings');
+            const settings = storedSettings();
+            return Object.fromEntries(IMAGE_SETTINGS.map(key => [key, settings[key] || '']));
+        },
+        async update({ hasImages, ...newSettings }) {
+            const current = storedSettings();
             const merged = { ...current, ...newSettings };
             
             // Sync GM Signature aliases
@@ -1125,21 +1227,16 @@ export const localProvider = {
             const changes = signatureChanges(current, merged);
             const admin = changes.length ? await requireSystemAdmin(`تغيير ${changes.map(c => c.label).join(' و')}`, 'settings') : null;
             if (changes.some(c => c.after && !/^data:image\/(png|jpeg);base64,/.test(c.after))) {
-                throw new Error('صورة التوقيع يجب أن تكون ملف PNG أو JPEG');
+                throw new Error('صورة التوقيع أو الختم يجب أن تكون ملف PNG أو JPEG');
             }
 
             db.setItem('settings', merged);
-            const stamp = merged.official_seal || '';
-            if (stamp !== (current.official_seal || current.stamp || current.official_stamp || '')) {
-                const restored = await db.restoreRetiredImage(stamp);
-                if (restored) await localProvider.audit.log('SIGNATURE_IMAGE', sessionUser(), `استعادة صورة الختم الأصلية في ${restored} شهادة قديمة`, 'settings');
-            }
             for (const { label, before, after } of changes) {
                 await localProvider.audit.log('SIGNATURE_IMAGE', admin, `${!after ? 'حذف' : before ? 'استبدال' : 'رفع'} ${label}`, 'settings');
                 const restored = await db.restoreRetiredImage(after);
                 if (restored) await localProvider.audit.log('SIGNATURE_IMAGE', admin, `استعادة الصورة الأصلية (${label}) في ${restored} شهادة قديمة`, 'settings');
             }
-            return merged;
+            return publicSettings(merged);
         }
     },
 
@@ -1175,7 +1272,7 @@ export const localProvider = {
         async create(notification) {
             const notifs = db.getItem('notifications');
             const newNotif = {
-                id: `notif-${Date.now()}`,
+                id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
                 isRead: false,
                 createdAt: new Date().toISOString(),
                 ...notification
