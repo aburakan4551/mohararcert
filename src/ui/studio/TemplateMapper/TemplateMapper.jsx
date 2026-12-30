@@ -32,6 +32,8 @@ import SelectionEngine from '../../../engine/StudioEngine/SelectionEngine';
 import { ImageProcessor } from '../../../engine/StudioEngine/ImageProcessor';
 import { backgroundQueue } from '../../../engine/StudioEngine/BackgroundQueue';
 import { ExportEngine } from '../../../engine/StudioEngine/ExportEngine';
+import { CERTIFICATE_FONTS } from '../../../config/certificateFonts';
+import { CERTIFICATE_FONT_FAMILY } from '../../../config/ministryCertificateTemplate';
 import { diagnosticsStore } from '../../../utils/diagnosticsStore';
 
 
@@ -943,6 +945,7 @@ export default function TemplateMapper() {
             updateProgress(15);
 
             const dummyDataContext = {
+                status: 'DESIGN',
                 recipient_name: 'ياسر بن سلمان المطيري',
                 certificate_title: 'شهادة شكر وتقدير',
                 reason: 'لمشاركتكم المتميزة في نجاح مبادرة التحول الرقمي وحوكمة البيانات لوزارة الصحة.',
@@ -2038,7 +2041,7 @@ export default function TemplateMapper() {
                                         }}>
                                             {/* resolveFieldValue: live binding from system-settings when bindingKey is set */}
                                             {(() => {
-                                                const resolved = resolveFieldValue(f, meta, {}, settings);
+                                                const resolved = resolveFieldValue(f, meta, { status: 'DESIGN' }, settings);
                                                 if (resolved) return resolved;
                                                 return f.bindingKey
                                                     ? <span style={{ color: '#f59e0b', fontStyle: 'italic', fontSize: '11px' }}>🔗 {`{{${f.bindingKey}}}`}</span>
@@ -2188,6 +2191,8 @@ export default function TemplateMapper() {
                                                 <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '8px', marginTop: '8px' }}>
                                                     <label style={{ fontSize: '10px', color: 'var(--text-secondary)' }}>الخط المعتمد
                                                         <select value={activeField.fontFamily || 'Cairo'} onChange={e => { updateField(activeField._uid, { fontFamily: e.target.value }); historyEngine.push(fields.map(f => f._uid === activeField._uid ? { ...f, fontFamily: e.target.value } : f)); }} style={{ width: '100%', padding: '6px', background: 'var(--bg-page)', border: '1px solid var(--border-default)', borderRadius: '4px', color: 'var(--text-primary)', marginTop: '4px' }} disabled={activeField.locked}>
+                                                            <option value={CERTIFICATE_FONT_FAMILY}>Cairo الشهادات (نموذج الوزارة)</option>
+                                                            {CERTIFICATE_FONTS.map(font => <option key={font.name} value={font.value}>{font.label} (مضمّن)</option>)}
                                                             <option value="Cairo">Cairo (رسمي عصري)</option>
                                                             <option value="Amiri">Amiri (رسمي كلاسيكي)</option>
                                                             <option value="Tajawal">Tajawal</option>

@@ -4,9 +4,12 @@
  * Tabs: النصوص الرسمية | المعتمدون والتواقيع | الختم الرسمي | الألقاب الرسمية | الألوان
  */
 
-import React, { useState, useCallback } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { settingService, auditService } from '../services/db';
+import { dbService, settingService, auditService } from '../services/db';
+import { hasRetiredAsset } from '../config/retiredAssets';
+import { IS_TRIAL } from '../config/trialMode';
+import { IMAGE_SETTINGS } from '../engine/ApprovalEngine/visibility';
 import SignatureUploader from '../components/SignatureUploader';
 import StampManager from '../components/StampManager';
 import {
@@ -29,10 +32,26 @@ const TABS = [
     { id: 'colors', label: 'الألوان', icon: Palette },
 ];
 
+// Optional signature or stamp image: only the system administrator sees and changes it (the storage engine enforces the same rule)
+function SignatureImage({ isAdmin, uploaded, ...uploader }) {
+    if (isAdmin) return <SignatureUploader {...uploader} />;
+    return (
+        <p data-testid="signature-locked" style={{ margin: 0, padding: '14px', borderRadius: 'var(--radius-lg)', border: '1px dashed var(--border-default)', fontSize: '12px', color: 'var(--text-tertiary)' }}>
+            {uploaded ? 'الصورة مرفوعة.' : 'لم تُرفع صورة بعد.'} المعاينة والتغيير لمدير النظام فقط.
+        </p>
+    );
+}
+
 export default function SystemSettings() {
     const { settings, refreshSettings, user } = useAuth();
 
+    const isAdmin = user?.role === 'SUPER_ADMIN';
+
     const [activeTab, setActiveTab] = useState('texts');
+    const [lostImages, setLostImages] = useState(0);
+    // The general settings carry no images; the administrator's page asks for them separately
+    const [imagesReady, setImagesReady] = useState(false);
+    const uploaded = settings?.hasImages || {};
     const [saving, setSaving] = useState(false);
     const [saved, setSaved] = useState(false);
     const [showSig, setShowSig] = useState({ gm: false, ap: false, os: false });
@@ -44,8 +63,8 @@ export default function SystemSettings() {
         orgLogo: settings?.orgLogo || '',
 
         // ── Official Certificate Texts ───────────────────────────────────
-        certificate_header_text: settings?.certificate_header_text || 'يتقدم فرع وزارة الصحة بمنطقة الحدود الشمالية بخالص الشكر والتقدير',
-        certificate_closing_text: settings?.certificate_closing_text || 'متمنين له/ـها دوام التوفيق والنجاح',
+        certificate_header_text: settings?.certificate_header_text || 'يتقدم فرع وزارة الصحة بمنطقة الحدود الشمالية بجزيل الشكر والتقدير',
+        certificate_closing_text: settings?.certificate_closing_text || 'سائلين المولى عز وجل له/لها التوفيق والسداد',
 
         // ── General Manager ─────────────────────────────────────────────
         general_manager_name: settings?.general_manager_name || settings?.directorName || '',
@@ -77,6 +96,20 @@ export default function SystemSettings() {
         primaryColor: settings?.primaryColor || '#0FA958',
         goldColor: settings?.goldColor || '#D4A017',
     });
+
+    // Old certificates that still name a signature or stamp file removed from the site
+    const countLostImages = useCallback(async () => {
+        if (isAdmin) setLostImages((await dbService.getAll()).filter(hasRetiredAsset).length);
+    }, [isAdmin]);
+    useEffect(() => { countLostImages(); }, [countLostImages]);
+
+    useEffect(() => {
+        if (!isAdmin) return;
+        settingService.getImages().then(images => {
+            setFormData(prev => ({ ...prev, ...images }));
+            setImagesReady(true);
+        }).catch(e => logger.error('تعذر تحميل صور التوقيعات', e));
+    }, [isAdmin]);
 
     const set = (key, value) => setFormData(prev => ({ ...prev, [key]: value }));
 
@@ -150,9 +183,11 @@ export default function SystemSettings() {
                 visaName: formData.assistant_planning_name,
                 visaLabel: formData.assistant_planning_title,
             };
+            if (!imagesReady) IMAGE_SETTINGS.forEach(k => { delete payload[k]; });
             await settingService.update(payload);
             await auditService.log('UPDATE_SETTINGS', user, 'تحديث إعدادات الهوية المؤسسية الشاملة');
             await refreshSettings();
+            await countLostImages();
             setSaved(true);
             logger.api('تم حفظ الإعدادات بنجاح');
             setTimeout(() => setSaved(false), 3000);
@@ -302,6 +337,19 @@ export default function SystemSettings() {
                     {/* ─────────────────────────────────────────────────────── */}
                     {activeTab === 'signatories' && (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                            {isAdmin && (
+                                <InfoBanner>
+                                    الصور اختيارية، وتُستخدم في الشهادات التي تُعتمد بعد حفظها، ولا تظهر قبل الاعتماد.{' '}
+                                    {IS_TRIAL
+                                        ? 'تُحفظ على خادم التجربة، ولا تصل إلى متصفح أحد إلا داخل شهادة بلغت مرحلة اعتمادها.'
+                                        : 'تُحفظ في هذا المتصفح فقط، وهذا ليس تخزيناً محمياً: من يصل إلى هذا الجهاز أو المتصفح قد يصل إليها.'}
+                                </InfoBanner>
+                            )}
+                            {lostImages > 0 && (
+                                <div role="alert" data-testid="lost-images" style={{ padding: '12px 16px', borderRadius: 'var(--radius-lg)', background: 'var(--color-warning-bg)', border: '1px solid var(--color-warning-border)', color: 'var(--text-primary)', fontSize: '13px' }}>
+                                    {lostImages} شهادة قديمة تحتاج إلى صورة التوقيع أو الختم الأصلية. ارفع الملف الأصلي في مكانه من النسخة الاحتياطية ثم احفظ، فتُستعاد تلقائياً. بعدها يمكنك استبدال الصورة.
+                                </div>
+                            )}
 
                             {/* General Manager */}
                             <Card>
@@ -334,7 +382,10 @@ export default function SystemSettings() {
                                             </FormField>
                                         </div>
                                         <FormField label="التوقيع الرسمي للمدير العام" hint="يُحقن عند الاعتماد النهائي للشهادة">
-                                            <SignatureUploader
+                                            <SignatureImage
+                                                isAdmin={isAdmin}
+                                                label="صورة توقيع المدير العام"
+                                                uploaded={uploaded.general_manager_signature}
                                                 value={formData.general_manager_signature}
                                                 onChange={v => {
                                                     setFormData(prev => ({
@@ -392,7 +443,10 @@ export default function SystemSettings() {
                                             </FormField>
                                         </div>
                                         <FormField label="توقيع مساعد المدير (التأشيرة)" hint="يُحقن عند التأشير والمراجعة">
-                                            <SignatureUploader
+                                            <SignatureImage
+                                                isAdmin={isAdmin}
+                                                label="صورة تأشيرة مساعد المدير العام"
+                                                uploaded={uploaded.assistant_planning_signature}
                                                 value={formData.assistant_planning_signature}
                                                 onChange={v => {
                                                     setFormData(prev => ({
@@ -419,7 +473,9 @@ export default function SystemSettings() {
                                 <CardContent>
                                     <div style={{ maxWidth: '400px' }}>
                                         <FormField label="التوقيع الرسمي (للقوالب العامة)" hint="يمكن ربطه بالحقل official_signature في أي قالب">
-                                            <SignatureUploader
+                                            <SignatureImage
+                                                isAdmin={isAdmin}
+                                                uploaded={uploaded.official_signature}
                                                 value={formData.official_signature}
                                                 onChange={v => {
                                                     setFormData(prev => ({
@@ -451,7 +507,9 @@ export default function SystemSettings() {
                                 <CardContent>
                                     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', maxWidth: '500px' }}>
                                         <FormField label="صورة الختم الرسمي" hint="PNG بخلفية شفافة — يُستخدم في حقل official_seal في القوالب">
-                                            <SignatureUploader
+                                            <SignatureImage
+                                                isAdmin={isAdmin}
+                                                uploaded={uploaded.official_seal}
                                                 value={formData.official_seal}
                                                 onChange={v => {
                                                     setFormData(prev => ({
@@ -482,7 +540,7 @@ export default function SystemSettings() {
                                             </div>
                                         )}
                                     </div>
-                                    <StampManager settings={formData} onSettingsChange={handleStampSettingsChange} />
+                                    {isAdmin && <StampManager settings={formData} onSettingsChange={handleStampSettingsChange} />}
                                 </CardContent>
                             </Card>
                         </div>

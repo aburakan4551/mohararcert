@@ -8,13 +8,16 @@
 import { localProvider } from './providers/local.provider';
 import { firebaseProvider } from './providers/firebase.provider';
 import { supabaseProvider } from './providers/supabase.provider';
+import { serverProvider } from './providers/server.provider';
+import { IS_TRIAL } from '../config/trialMode';
 
 // ⚙️ Provider Configuration
 // Swapping this string changes the entire database, authentication, and notification engine.
-const ACTIVE_PROVIDER = 'local'; // Options: 'local' | 'firebase' | 'supabase'
+const ACTIVE_PROVIDER = IS_TRIAL ? 'server' : 'local'; // Options: 'local' | 'server' | 'firebase' | 'supabase'
 
 const providers = {
     local: localProvider,
+    server: serverProvider,
     firebase: firebaseProvider,
     supabase: supabaseProvider
 };
@@ -29,7 +32,10 @@ if (!provider) {
 export const dbService = {
     getAll: () => provider.certificates.getAll(),
     getById: (id) => provider.certificates.getById(id),
+    stats: () => provider.certificates.stats(),
     create: (cert) => provider.certificates.create(cert),
+    // submit: also sends them to the assistant. Returns the new ids in order.
+    createMany: (list, options) => provider.certificates.createMany(list, options),
     update: (id, cert) => provider.certificates.update(id, cert),
     delete: (id) => provider.certificates.delete(id),
     
@@ -53,6 +59,19 @@ export const dbService = {
     returnForEdit: async (id, user, comments) => {
         return provider.certificates.transitionWorkflow(id, 'RETURNED_FOR_EDIT', user, comments || 'تمت الإعادة للتعديل مع الملاحظات');
     },
+
+    transitionMany: (ids, stage, user, comments) => provider.certificates.transitionMany(ids, stage, user, comments),
+
+    // Final issue, only possible once every required party has signed
+    issue: async (id, user) => provider.certificates.issue(id, user),
+    issueMany: (ids, user) => provider.certificates.issueMany(ids, user),
+
+    // Must succeed before any download or print. kind: PDF | ZIP | PRINT | LETTERHEAD | LETTERHEAD-PDF
+    authorizeOutput: (ids, kind) => provider.certificates.authorizeOutput(ids, kind),
+
+    // Corrections of approved certificates: the engine accepts them from the system administrator only
+    correct: (id, input, options) => provider.certificates.correct(id, input, options),
+    restoreRevision: (id, revision, options) => provider.certificates.restoreRevision(id, revision, options),
 
     archive: async (id, user) => {
         return provider.certificates.transitionWorkflow(id, 'ARCHIVED', user, 'تم ترحيل المعاملة للأرشيف النهائي');
@@ -92,6 +111,8 @@ export const assetService = {
 // ⚙️ Organization Settings Service
 export const settingService = {
     get: () => provider.settings.get(),
+    // Signature and stamp images, for the system administrator's identity page only
+    getImages: () => provider.settings.getImages(),
     update: (settings) => provider.settings.update(settings)
 };
 
@@ -127,7 +148,6 @@ export const auditService = {
 // 🔔 In-App Realtime Notifications Service
 export const notificationService = {
     getByUserId: (userId) => provider.notifications.getByUserId(userId),
-    create: (notification) => provider.notifications.create(notification),
     markAsRead: (id) => provider.notifications.markAsRead(id),
     markAllAsRead: (userId) => provider.notifications.markAllAsRead(userId)
 };

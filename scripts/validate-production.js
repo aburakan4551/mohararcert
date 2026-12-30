@@ -184,11 +184,11 @@ async function runTests() {
         await localProvider.settings.update({
             general_manager_name: 'أ. منصور بن سالم الرشيدي',
             general_manager_title: 'مدير عام فرع وزارة الصحة بمنطقة الحدود الشمالية',
-            general_manager_signature: 'sig_data_1',
+            general_manager_signature: 'data:image/png;base64,c2lnMQ==',
             assistant_planning_name: 'أ. أحمد بن محمد السويلم',
             assistant_planning_title: 'مساعد المدير العام للتخطيط والتحول',
-            assistant_planning_signature: 'sig_data_assistant_1',
-            official_seal: 'stamp_data_1'
+            assistant_planning_signature: 'data:image/png;base64,c2lnMg==',
+            official_seal: 'data:image/png;base64,c3RhbXAx'
         });
 
         // 2. Create a form with a dynamic field (e.g. signer_name, official_stamp)
@@ -268,12 +268,16 @@ async function runTests() {
         const resolvedName1 = resolveDynamicField('signer_name', certDyn, currentSettings);
         const resolvedStamp1 = resolveDynamicField('official_stamp', certDyn, currentSettings);
         assert(resolvedName1 === 'أ. أحمد بن محمد السويلم', "تفسير اسم مساعد المدير العام بنجاح من إعدادات النظام.");
-        assert(resolvedStamp1 === 'stamp_data_1', "تفسير صورة الختم الرسمي بنجاح من إعدادات النظام.");
+        assert(resolvedStamp1 === '', "المسودة لا تعرض الختم الرسمي.");
+
+        // Approve it, so the images of that moment are frozen in it
+        const flow = [['PENDING_APPROVAL', creatorUser], ['APPROVED_BY_ASSISTANT', { id: 'usr-2', role: 'ASSISTANT_MANAGER', name: 'المساعد' }], ['FINAL_APPROVED', { id: 'usr-3', role: 'GENERAL_MANAGER', name: 'المدير' }]];
+        for (const [stage, user] of flow) await localProvider.certificates.transitionWorkflow('cert-dyn-test-77', stage, user);
 
         // 7. Modify settings
         await localProvider.settings.update({
             assistant_planning_name: 'أ. خالد بن عبد العزيز الرويلي',
-            official_seal: 'new_stamp_data_99'
+            official_seal: 'data:image/png;base64,c3RhbXAy'
         });
 
         // 8. Retrieve first certificate and verify it has not changed (uses old snapshot)
@@ -284,7 +288,7 @@ async function runTests() {
         const resolvedStamp1AfterChange = resolveDynamicField('official_stamp', retrievedCertDyn1, updatedSettings);
 
         assert(resolvedName1AfterChange === 'أ. أحمد بن محمد السويلم', "الشهادة التاريخية القديمة لم تتغير وتستخدم الاسم القديم من اللقطة.");
-        assert(resolvedStamp1AfterChange === 'stamp_data_1', "الشهادة التاريخية القديمة لم تتغير وتستخدم صورة الختم القديمة من اللقطة.");
+        assert(resolvedStamp1AfterChange === 'data:image/png;base64,c3RhbXAx', "الشهادة التاريخية القديمة لم تتغير وتستخدم صورة الختم القديمة من اللقطة.");
 
         // 9. Create new certificate and verify it uses the new values
         const secondDynCertPayload = {
@@ -306,10 +310,11 @@ async function runTests() {
 
         const certDyn2 = await localProvider.certificates.create(secondDynCertPayload);
         const resolvedName2 = resolveDynamicField('signer_name', certDyn2, updatedSettings);
-        const resolvedStamp2 = resolveDynamicField('official_stamp', certDyn2, updatedSettings);
+        for (const [stage, user] of flow) await localProvider.certificates.transitionWorkflow('cert-dyn-test-78', stage, user);
+        const resolvedStamp2 = resolveDynamicField('official_stamp', await localProvider.certificates.getById('cert-dyn-test-78'), updatedSettings);
 
         assert(resolvedName2 === 'أ. خالد بن عبد العزيز الرويلي', "الشهادة الجديدة بعد تعديل الإعدادات تستخدم الاسم الجديد للموقّع.");
-        assert(resolvedStamp2 === 'new_stamp_data_99', "الشهادة الجديدة بعد تعديل الإعدادات تستخدم الختم الجديد للمؤسسة.");
+        assert(resolvedStamp2 === 'data:image/png;base64,c3RhbXAy', "الشهادة الجديدة بعد تعديل الإعدادات تستخدم الختم الجديد للمؤسسة.");
 
         // --- 9. فحص تطابق الرندرة البصرية والتوحيد ---
         console.log("\n[8] فحص تطابق الرندرة البصرية وتوحيد المحركات (Visual Regression & Consistency Assertions)...");
@@ -351,7 +356,8 @@ async function runTests() {
 
         assert(serialCreate === serialApproval, "تطابق رندرة الرقم التسلسلي بنسبة 100% بين شاشة الإنشاء وشاشة الاعتماد والأرشيف.");
 
-        const templateBgCreate = reloadedDynForm.frozenTemplate?.backgroundUrl || '';
+        const storedTemplate = await localProvider.templates.getById(reloadedDynForm.templateId);
+        const templateBgCreate = (reloadedDynForm.frozenTemplate || storedTemplate)?.backgroundUrl || '';
         const templateBgApproval = retrievedCertDyn1.frozenTemplate?.backgroundUrl || '';
         assert(templateBgCreate === templateBgApproval, "تطابق مسار رندرة الخلفية والطبقات الزخرفية للقالب بنسبة 100% في جميع الشاشات.");
 

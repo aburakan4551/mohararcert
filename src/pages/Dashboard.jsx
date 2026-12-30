@@ -23,8 +23,8 @@ import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContai
 
 const STATUS_MAP = {
     DRAFT:               { label: 'مسودة',                 variant: 'neutral'  },
-    PENDING_APPROVAL:    { label: 'انتظار تأشير المساعد',  variant: 'warning'  },
-    APPROVED_BY_ASSISTANT:{ label: 'معتمد من المساعد',     variant: 'info'     },
+    PENDING_APPROVAL:    { label: 'بانتظار اعتماد مساعد المدير العام',  variant: 'warning'  },
+    APPROVED_BY_ASSISTANT:{ label: 'بانتظار اعتماد المدير العام',     variant: 'info'     },
     FINAL_APPROVED:      { label: 'معتمد نهائياً',          variant: 'success'  },
     RETURNED_FOR_EDIT:   { label: 'مُعاد للتعديل',          variant: 'danger'   },
     REJECTED:            { label: 'مرفوض',                  variant: 'danger'   },
@@ -38,12 +38,12 @@ const getStatusBadge = (status) => {
 
 // 📏 Custom ResizeObserver Telemetry hook with deferred render & cleanup to prevent loops
 function useChartDimensions() {
-    const ref = React.useRef(null);
+    // Callback ref via state: the chart node only mounts after the loading skeleton is replaced
+    const [element, setElement] = useState(null);
     const [dimensions, setDimensions] = useState({ width: 0, height: 0 });
     const animationFrameId = React.useRef(null);
 
     useEffect(() => {
-        const element = ref.current;
         if (!element) return;
 
         const resizeObserver = new ResizeObserver((entries) => {
@@ -71,9 +71,9 @@ function useChartDimensions() {
             }
             resizeObserver.disconnect();
         };
-    }, []);
+    }, [element]);
 
-    return [ref, dimensions.width, dimensions.height];
+    return [setElement, dimensions.width, dimensions.height];
 }
 
 export default function Dashboard() {

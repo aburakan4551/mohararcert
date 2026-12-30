@@ -11,14 +11,16 @@ import { useAuth } from '../context/AuthContext';
 import { formService, dbService, templateService } from '../services/db';
 import { Button } from '../ui/components/Button';
 import { logger } from '../utils/debug';
-import { buildCertificateSnapshot, resolveDynamicField, getLayerZIndex } from '../engine/FieldEngine/FieldEngine';
+import { getLayerZIndex } from '../engine/FieldEngine/FieldEngine';
+import FormFieldView from './FormFieldView';
 
 const A4_LANDSCAPE_W = 1122.5;
 const A4_LANDSCAPE_H = 793.7;
 const A4_PORTRAIT_W  = 793.7;
 const A4_PORTRAIT_H  = 1122.5;
 
-export default function FormRenderer({ formId, isPreview = false, onBack }) {
+/** @param {Array} [draftFields] the designer's current fields, shown instead of the last saved ones */
+export default function FormRenderer({ formId, isPreview = false, draftFields, onBack }) {
     const { user, settings } = useAuth();
     const navigate = useNavigate();
 
@@ -56,7 +58,8 @@ export default function FormRenderer({ formId, isPreview = false, onBack }) {
     const loadFormAndTemplate = async () => {
         setLoading(true);
         try {
-            const f = await formService.getById(formId);
+            const stored = await formService.getById(formId);
+            const f = stored && draftFields ? { ...stored, fields: draftFields } : stored;
             if (!f) {
                 alert('النموذج غير موجود');
                 if (onBack) onBack();
@@ -139,6 +142,7 @@ export default function FormRenderer({ formId, isPreview = false, onBack }) {
                 reasonText: reasonText,
                 date: date,
                 serial: serial,
+                autoSerial: !(form.fields || []).some(f => f.certificateMapping === 'certificateNumber' && values[f.name]),
                 showQR: true,
                 templateId: form.templateId,
                 formId: form.id,
@@ -147,7 +151,6 @@ export default function FormRenderer({ formId, isPreview = false, onBack }) {
                 formFields: form.fields,
                 formValues: values,
                 frozenTemplate: form.frozenTemplate || template,
-                certificateSnapshot: buildCertificateSnapshot(settings),
                 
                 status: 'DRAFT',
                 createdBy: user.id,
@@ -233,39 +236,6 @@ export default function FormRenderer({ formId, isPreview = false, onBack }) {
 
                     {/* Inputs Overlay */}
                     {(form.fields || []).map((field) => {
-                        const inputStyle = {
-                            width: '100%',
-                            height: '100%',
-                            background: 'rgba(255, 255, 255, 0.88)', // premium glassmorphic background
-                            border: '1px solid rgba(15, 169, 88, 0.25)',
-                            borderRadius: '6px',
-                            padding: '4px 10px',
-                            fontSize: `${Math.max(11, 13 * scale)}px`,
-                            fontWeight: 700,
-                            color: '#0f172a',
-                            outline: 'none',
-                            fontFamily: 'Cairo, sans-serif',
-                            boxShadow: '0 2px 8px rgba(0,0,0,0.04)',
-                            transition: 'all 0.15s',
-                            direction: 'rtl'
-                        };
-
-                        const handleFocus = (e) => {
-                            e.target.style.borderColor = 'var(--color-primary-500)';
-                            e.target.style.boxShadow = '0 0 0 3px rgba(15,169,88,0.2)';
-                            e.target.style.background = '#ffffff';
-                        };
-
-                        const handleBlur = (e) => {
-                            e.target.style.borderColor = 'rgba(15, 169, 88, 0.25)';
-                            e.target.style.boxShadow = '0 2px 8px rgba(0,0,0,0.04)';
-                            e.target.style.background = 'rgba(255, 255, 255, 0.88)';
-                        };
-
-                        const val = values[field.name] || '';
-                        const isDynamic = ['signer_name', 'signer_title', 'approver_name', 'approver_title', 'signature_1', 'signature_2', 'signature_3', 'official_stamp'].includes(field.dynamicType || field.name);
-                        const resolvedVal = isDynamic ? resolveDynamicField(field.dynamicType || field.name, {}, settings) : '';
-
                         return (
                             <div
                                 key={field.id}
@@ -279,85 +249,7 @@ export default function FormRenderer({ formId, isPreview = false, onBack }) {
                                 }}
                                 title={field.label}
                             >
-                                {isDynamic ? (
-                                    (field.type === 'signature' || field.type === 'stamp' || field.type === 'image') ? (
-                                        resolvedVal ? (
-                                            <img
-                                                src={resolvedVal}
-                                                alt={field.label}
-                                                style={{ width: '100%', height: '100%', objectFit: 'contain' }}
-                                            />
-                                        ) : (
-                                            <span style={{ fontSize: '9px', color: 'var(--text-muted)', fontWeight: 800 }}>{field.label} (غير متوفر)</span>
-                                        )
-                                    ) : (
-                                        <div style={{
-                                            width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'flex-start',
-                                            textAlign: 'right', color: '#1e293b', fontFamily: 'Cairo, sans-serif', fontSize: `${13 * scale}px`,
-                                            fontWeight: 700, whiteSpace: 'pre-wrap', overflow: 'hidden', direction: 'rtl'
-                                        }}>
-                                            {resolvedVal || `[${field.label}]`}
-                                        </div>
-                                    )
-                                ) : (
-                                    field.type === 'textarea' ? (
-                                        <textarea
-                                            value={val}
-                                            required={field.required}
-                                            placeholder={`${field.label} ${field.required ? '*' : ''}`}
-                                            onChange={e => handleValueChange(field.name, e.target.value)}
-                                            onFocus={handleFocus}
-                                            onBlur={handleBlur}
-                                            style={{ ...inputStyle, resize: 'none' }}
-                                        />
-                                    ) : field.type === 'select' ? (
-                                        <select
-                                            value={val}
-                                            required={field.required}
-                                            onChange={e => handleValueChange(field.name, e.target.value)}
-                                            onFocus={handleFocus}
-                                            onBlur={handleBlur}
-                                            style={inputStyle}
-                                        >
-                                            <option value="">{field.label} {field.required ? '*' : ''}</option>
-                                            {(field.options || []).map(opt => (
-                                                <option key={opt} value={opt}>{opt}</option>
-                                            ))}
-                                        </select>
-                                    ) : field.type === 'date' ? (
-                                        <input
-                                            type="date"
-                                            value={val}
-                                            required={field.required}
-                                            onChange={e => handleValueChange(field.name, e.target.value)}
-                                            onFocus={handleFocus}
-                                            onBlur={handleBlur}
-                                            style={inputStyle}
-                                        />
-                                    ) : field.type === 'number' ? (
-                                        <input
-                                            type="number"
-                                            value={val}
-                                            required={field.required}
-                                            placeholder={`${field.label} ${field.required ? '*' : ''}`}
-                                            onChange={e => handleValueChange(field.name, e.target.value)}
-                                            onFocus={handleFocus}
-                                            onBlur={handleBlur}
-                                            style={inputStyle}
-                                        />
-                                    ) : (
-                                        <input
-                                            type="text"
-                                            value={val}
-                                            required={field.required}
-                                            placeholder={`${field.label} ${field.required ? '*' : ''}`}
-                                            onChange={e => handleValueChange(field.name, e.target.value)}
-                                            onFocus={handleFocus}
-                                            onBlur={handleBlur}
-                                            style={inputStyle}
-                                        />
-                                    )
-                                )}
+                                <FormFieldView field={field} scale={scale} settings={settings} value={values[field.name] || ''} onChange={val => handleValueChange(field.name, val)} />
                             </div>
                         );
                     })}

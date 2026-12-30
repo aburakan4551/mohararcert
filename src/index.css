@@ -1,6 +1,14 @@
 @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;500;600;700;800;900&family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&family=Tajawal:wght@300;400;500;700;800&display=swap');
 @import "tailwindcss";
 
+/* Bundled so certificates never depend on the network or on installed fonts (Cairo Bold, SIL OFL 1.1) */
+@font-face {
+  font-family: 'Cairo Certificate';
+  src: url('/fonts/cairo-certificate-bold.woff') format('woff');
+  font-weight: 700;
+  font-display: block;
+}
+
 @theme {
   --font-sans: 'Cairo', 'IBM Plex Sans Arabic', 'Tajawal', sans-serif;
 }
@@ -1325,3 +1333,83 @@ select.prop-input option { background: #1c2333; color: white; }
 .custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(0,0,0,0.10); border-radius: 99px; }
 .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: rgba(15,169,88,0.3); }
 .dark .custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.12); }
+
+/* html2canvas measures text baselines with a 1px inline GIF; Tailwind's global
+   `img { display: block }` breaks that and pushes all text down in exported PDFs. */
+img[src^="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP"] {
+  display: inline !important;
+}
+
+/* A certificate without final approval never reaches paper, even through the browser's own print command */
+@media print {
+  [data-locked] { display: none !important; }
+}
+
+/* ── Form fields: placeholder colour chosen in the designer ── */
+.form-field-input.has-placeholder-color::placeholder { color: currentColor; opacity: 1; }
+/* Tailwind makes the date an inline flex box, which ignores the chosen alignment; blocks also keep the underline */
+.form-field-input::-webkit-datetime-edit, .form-field-input::-webkit-datetime-edit-fields-wrapper { display: block; }
+
+/* ── Form designer: the page stays in view while the tools scroll beside it ── */
+.form-designer-canvas, .form-designer-tools { position: sticky; top: 84px; }
+.form-designer-tools { display: flex; flex-direction: column; gap: 16px; max-height: calc(100vh - 100px); overflow-y: auto; }
+.form-designer-tools > * { flex-shrink: 0; }
+
+/* ── Form designer: «تنسيق ومظهر الحقل» ── */
+.fa { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--border-default); padding-top: 12px; font-size: 11px; color: var(--text-secondary); }
+.fa header { display: flex; align-items: center; justify-content: space-between; }
+.fa h4 { font-size: 13px; font-weight: 900; color: var(--text-primary); margin: 0; }
+.fa small { font-size: 10px; font-weight: 600; color: var(--text-muted); }
+.fa button { cursor: pointer; }
+.fa :disabled { cursor: not-allowed; }
+.fa :is(input, select, textarea, button, summary):focus-visible { outline: 2px solid var(--border-focus); outline-offset: 1px; }
+.fa-badge { font-size: 10px; font-weight: 800; padding: 2px 8px; border-radius: 99px; background: var(--color-primary-50); color: var(--color-primary-700); }
+.fa-parts { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 10px; background: var(--bg-muted); }
+.fa-parts button { position: relative; padding: 7px 4px; border-radius: 7px; font-size: 11px; font-weight: 800; color: var(--text-secondary); }
+.fa-parts button[aria-selected=true] { background: var(--bg-surface); color: var(--color-primary-700); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+.fa-parts i { display: inline-block; width: 6px; height: 6px; margin-inline-start: 5px; border-radius: 50%; background: var(--color-primary-500); vertical-align: middle; }
+.fa-section { border: 1px solid var(--border-default); border-radius: 10px; background: var(--bg-surface); }
+.fa-section > summary { display: flex; align-items: center; gap: 8px; padding: 9px 10px; cursor: pointer; list-style: none; border-radius: 10px; }
+.fa-section > summary::-webkit-details-marker { display: none; }
+.fa-section > summary::after { content: ''; width: 6px; height: 6px; margin-inline-start: 2px; border: solid var(--text-muted); border-width: 0 2px 2px 0; transform: rotate(45deg); transition: transform .15s; }
+.fa-section[open] > summary::after { transform: rotate(-135deg); }
+.fa-section > summary:hover { background: var(--bg-subtle); }
+.fa-section > summary b { flex: 1; font-size: 12px; font-weight: 800; color: var(--text-primary); }
+.fa-section fieldset { display: flex; flex-direction: column; gap: 10px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.fa-section > fieldset { padding: 4px 10px 12px; }
+.fa-section fieldset:disabled { opacity: .55; }
+.fa-section fieldset:disabled fieldset { opacity: 1; }
+.fa-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-weight: 800; }
+.fa :is(select, textarea, input[type=text]) { width: 100%; min-width: 0; padding: 6px 9px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--bg-page); color: var(--text-primary); font-size: 12px; font-weight: 600; }
+.fa textarea { resize: vertical; }
+.fa-two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: end; }
+.fa-number { display: flex; border: 1px solid var(--border-strong); border-radius: 8px; overflow: hidden; background: var(--bg-page); }
+.fa-number input[type=text] { flex: 1; padding: 6px 2px; border: 0; border-radius: 0; text-align: center; font-variant-numeric: tabular-nums; }
+.fa-number button { display: grid; place-items: center; width: 26px; flex-shrink: 0; background: var(--bg-muted); color: var(--text-secondary); }
+.fa-number button:hover:not(:disabled) { color: var(--color-primary-700); }
+.fa-number button:disabled { opacity: .4; }
+.fa-number[data-invalid], .fa input[data-invalid] { border-color: var(--color-danger); }
+.fa-color { display: flex; gap: 6px; }
+.fa-color input[type=color] { width: 40px; height: 32px; flex-shrink: 0; padding: 2px; border: 1px solid var(--border-strong); border-radius: 8px; background: none; cursor: pointer; }
+.fa-color input[type=text] { font-family: monospace; }
+.fa-swatches { display: flex; flex-wrap: wrap; gap: 5px; }
+.fa-swatches button { width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--border-strong); }
+.fa-swatches button[aria-pressed=true] { box-shadow: 0 0 0 2px var(--bg-surface), 0 0 0 4px var(--color-primary-500); }
+.fa-choice { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; }
+.fa-choice button { display: flex; align-items: center; justify-content: center; gap: 4px; padding: 7px 4px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--bg-page); color: var(--text-primary); font-size: 12px; }
+.fa-choice button[aria-pressed=true] { border-color: var(--color-primary-500); background: var(--color-primary-50); color: var(--color-primary-700); }
+.dark .fa-choice button[aria-pressed=true], .dark .fa-badge { background: rgba(16,185,129,.18); color: var(--color-primary-300); }
+.dark .fa-parts button[aria-selected=true] { color: var(--color-primary-300); }
+.fa-choice button:disabled { opacity: .4; }
+.fa-check { display: flex; align-items: center; gap: 7px; font-weight: 800; }
+.fa-check input { accent-color: var(--color-primary-600); }
+.fa-dot { display: inline-block; width: 14px; height: 14px; margin-inline-start: 4px; border-radius: 50%; border: 1px solid var(--border-strong); vertical-align: middle; }
+.fa-note { margin: 0; font-size: 10px; font-weight: 600; line-height: 1.7; color: var(--text-muted); }
+.fa-note:empty { display: none; }
+.fa-error { color: var(--color-danger) !important; }
+.fa-warning, .fa-undo { margin: 0; padding: 7px 9px; border-radius: 8px; font-weight: 700; line-height: 1.6; background: var(--color-warning-bg); color: var(--color-warning); }
+.fa-undo { background: var(--bg-muted); color: var(--text-primary); }
+.fa-warning button, .fa-undo button, .fa-link { font-weight: 800; text-decoration: underline; color: inherit; }
+.fa-undo button { display: inline-flex; align-items: center; gap: 3px; }
+.fa-link { align-self: flex-start; color: var(--color-primary-700); }
+.fa-actions { display: flex; flex-wrap: wrap; gap: 6px; }

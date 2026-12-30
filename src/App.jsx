@@ -144,11 +144,13 @@ const Diagnostics = safeLazy(() => import('./pages/Diagnostics'))
 
 // New Studio Pages
 const TemplateStudio = safeLazy(() => import('./ui/studio/TemplateStudio/TemplateStudio'))
-const TemplateMapper = safeLazy(() => import('./ui/studio/TemplateMapper/TemplateMapper'))
+const TemplateMapper = safeLazy(() => import('./ui/studio/TemplateMapper/TemplateMapperGate'))
 
 // Forms Builder Pages
 const FormsBuilder = safeLazy(() => import('./pages/FormsBuilder'))
 const FormDesigner = safeLazy(() => import('./pages/FormDesigner'))
+const CertificateDesigner = safeLazy(() => import('./pages/CertificateDesigner'))
+const PrintCenter = safeLazy(() => import('./pages/PrintCenter'))
 const FillForms = safeLazy(() => import('./pages/FillForms'))
 
 const getNavItems = (user, canPerform) => {
@@ -171,8 +173,10 @@ const getNavItems = (user, canPerform) => {
 
     if (['ASSISTANT_MANAGER', 'GENERAL_MANAGER', 'SUPER_ADMIN'].includes(user.role)) {
         items.push({ to: '/pending', icon: 'Hourglass', label: 'الطلبات المعلقة' });
-        items.push({ to: '/archive', icon: 'Archive', label: 'الأرشيف العام' });
     }
+    items.push({ to: '/archive', icon: 'Archive', label: 'الأرشيف العام' });
+
+    items.push({ to: '/print-center', icon: 'Printer', label: 'الطباعة والإصدار الجماعي' });
 
     if (user.role === 'SUPER_ADMIN') {
         items.push({ to: '/registry', icon: 'BookOpen', label: 'سجل النظام الموحد' });
@@ -189,6 +193,7 @@ const getNavItems = (user, canPerform) => {
         items.push({ to: '/audit', icon: 'FileText', label: 'سجل التدقيق الأمني' });
         items.push({ to: '/diagnostics', icon: 'Activity', label: 'التشخيص ومراقبة الأداء' });
         items.push({ to: '/studio', icon: 'Settings2', label: 'مصمم القوالب' });
+        items.push({ to: '/design', icon: 'Paintbrush', label: 'تخصيص تصميم الشهادة' });
     }
 
     if (isFormsAdmin) {
@@ -214,7 +219,8 @@ function ProtectedRoute({ children, allowedRoles = [], requiredPermission }) {
     }
 
     const hasAllowedRole = allowedRoles.length === 0 || allowedRoles.includes(user.role);
-    const hasRequiredPerm = !requiredPermission || (typeof canPerform === 'function' && canPerform(requiredPermission));
+    // A permission can open a page to other roles; without one, the role list alone decides
+    const hasRequiredPerm = !!requiredPermission && typeof canPerform === 'function' && canPerform(requiredPermission);
 
     if (!hasAllowedRole && !hasRequiredPerm) {
         return <Navigate to="/dashboard" replace />
@@ -279,6 +285,14 @@ function LayoutWrapper() {
                         element={
                             <ProtectedRoute>
                                 <ApprovalDetails />
+                            </ProtectedRoute>
+                        } 
+                    />
+                    <Route 
+                        path="/print-center" 
+                        element={
+                            <ProtectedRoute>
+                                <PrintCenter />
                             </ProtectedRoute>
                         } 
                     />
@@ -366,6 +380,9 @@ function LayoutWrapper() {
                             </ProtectedRoute>
                         } 
                     />
+
+                    <Route path="/design" element={<ProtectedRoute allowedRoles={['SUPER_ADMIN']}><CertificateDesigner /></ProtectedRoute>} />
+                    <Route path="/design/:id" element={<ProtectedRoute allowedRoles={['SUPER_ADMIN']}><CertificateDesigner /></ProtectedRoute>} />
 
                     {/* Forms Builder Routes */}
                     <Route 

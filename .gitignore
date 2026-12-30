@@ -1,5 +1,6 @@
 node_modules/
 dist/
+out/
 .DS_Store
 Thumbs.db
 npm-debug.log*
@@ -9,3 +10,23 @@ pnpm-debug.log*
 
 # 🔒 Secure Credentials Isolation
 users.md
+
+# Local environment files
+.env
+.env.*
+!.env.example
+
+# Local tool settings and logs
+.claude/
+.netlify/
+*.log
+*.tmp
+
+# Working files kept beside the project (signatures, stamps, sample certificates)
+/*.png
+/*.jpg
+/*.jpeg
+/*.pdf
+/*.pptx
+/*.docx
+/*.xlsx

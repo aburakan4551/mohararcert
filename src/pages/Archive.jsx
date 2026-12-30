@@ -5,10 +5,13 @@
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { dbService, templateService, auditService } from '../services/db';
+import { dbService, templateService } from '../services/db';
 import { useNavigate } from 'react-router-dom';
 import { exportSinglePDF, printElements } from '../utils/pdfExport';
 import TemplateRenderer from '../engine/TemplateRenderer/TemplateRenderer';
+import { buildCertificateContext, getApprovedRenderSettings, resolveCertificateTemplate } from '../engine/CertificateView/certificateView';
+import { getApprovalStage, getLostImageBlocker } from '../engine/ApprovalEngine/approvalState';
+import { isReleased } from '../engine/ApprovalEngine/visibility';
 import { getRecipientDisplayName } from '../engine/FieldEngine/FieldEngine';
 import {
     Archive, Search, FileText, Download, Printer,
@@ -45,7 +48,8 @@ export default function ArchivePage() {
             try {
                 const all  = await dbService.getAll();
                 const tpls = await templateService.getAll();
-                const filtered = all.filter(c => c.status === 'FINAL_APPROVED' || c.status === 'ARCHIVED');
+                // Finally issued certificates, the same list for every user
+                const filtered = all.filter(isReleased);
                 const processed = filtered.map(c => ({
                     ...c,
                     fullDisplayName: getRecipientDisplayName(c)
@@ -88,16 +92,18 @@ export default function ArchivePage() {
 
     const handleInspect = (c) => {
         setActiveCert(c);
-        setActiveTemplate(c.frozenTemplate || templates.find(t => t.id === c.templateId) || null);
+        setActiveTemplate(resolveCertificateTemplate(c, templates));
         logger.api(`معاينة شهادة: ${c.serial}`);
     };
 
     const handleExport = async () => {
         if (!activeCert) return;
+        const lost = getLostImageBlocker(activeCert);
+        if (lost) return alert(lost);
         setExporting(true);
         try {
             const dispName = getRecipientDisplayName(activeCert);
-            await auditService.log('EXPORT_PDF', user, `تصدير أرشيف: ${activeCert.serial}`, activeCert.id);
+            await dbService.authorizeOutput([activeCert.id], 'PDF');
             await exportSinglePDF(certRef.current, `شهادة_معتمدة_${dispName}.pdf`);
         } catch (e) {
             alert('خطأ أثناء التصدير: ' + e.message);
@@ -106,30 +112,20 @@ export default function ArchivePage() {
         }
     };
 
-    const handlePrint = () => {
+    const handlePrint = async () => {
         if (!activeCert) return;
+        const lost = getLostImageBlocker(activeCert);
+        if (lost) return alert(lost);
         const dispName = getRecipientDisplayName(activeCert);
-        auditService.log('PRINT_CERTIFICATE', user, `طباعة أرشيف: ${activeCert.serial}`, activeCert.id);
-        printElements([certRef.current], `شهادة — ${dispName}`);
+        try {
+            await dbService.authorizeOutput([activeCert.id], 'PRINT');
+            printElements([certRef.current], `شهادة — ${dispName}`);
+        } catch (e) {
+            alert(e.message);
+        }
     };
 
-    const certData = activeCert ? {
-        recipientName: getRecipientDisplayName(activeCert),
-        event: activeCert.event,
-        date: activeCert.date,
-        serial: activeCert.serial,
-        recipient_name: getRecipientDisplayName(activeCert),
-        certificate_title: 'شهادة شكر وتقدير',
-        reason: activeCert.reasonText || activeCert.event,
-        serial_number: activeCert.serial,
-        qr_code: activeCert.showQR ? `CERT:${activeCert.serial}|${getRecipientDisplayName(activeCert)}|STATUS:${activeCert.status}` : '',
-        certificateSnapshot: activeCert.certificateSnapshot,
-        assistantSnapshot: activeCert.assistantSnapshot,
-        managerSnapshot: activeCert.managerSnapshot,
-        formFields: activeCert.formFields,
-        formValues: activeCert.formValues,
-        status: activeCert.status
-    } : null;
+    const certData = activeCert ? buildCertificateContext(activeCert) : null;
 
     /* ── Table Columns ── */
     const columns = [
@@ -179,7 +175,7 @@ export default function ArchivePage() {
             key: 'status',
             label: 'الحالة',
             sortable: false,
-            render: () => <Badge variant="success" dot>معتمد نهائياً</Badge>,
+            render: (_, row) => <Badge variant={getApprovalStage(row).variant} dot>{getApprovalStage(row).label}</Badge>,
         },
         {
             key: 'actions',
@@ -234,6 +230,11 @@ export default function ArchivePage() {
                 actions={
                     activeCert && (
                         <>
+                            {user.role === 'SUPER_ADMIN' && (
+                                <Button variant="outline" size="sm" onClick={() => navigate(`/approvals/${activeCert.id}?correct=1`)}>
+                                    تصحيح شهادة معتمدة
+                                </Button>
+                            )}
                             <Button variant="outline" size="sm" onClick={handlePrint} leftIcon={Printer}>
                                 طباعة
                             </Button>
@@ -404,7 +405,7 @@ export default function ArchivePage() {
                                                 template={activeTemplate}
                                                 dataContext={certData}
                                                 width={isPortrait ? 793.7 : 1122.5}
-                                                settings={activeCert.managerSnapshot || activeCert.assistantSnapshot || settings}
+                                                settings={getApprovedRenderSettings(activeCert, settings)}
                                             />
                                         </div>
                                     </div>

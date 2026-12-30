@@ -6,3 +6,7 @@
   from = "/*"
   to = "/index.html"
   status = 200
+
+# The managers' trial: sample data and server sign-in. A public flag, not a secret.
+[context.deploy-preview.environment]
+  VITE_TRIAL_MODE = "1"

@@ -7,11 +7,15 @@
         "dev": "vite",
         "build": "vite build",
         "export": "node scripts/export-static.mjs",
+        "hash-password": "node scripts/hash-password.mjs",
+        "trial-accounts": "node scripts/trial-accounts.mjs",
         "preview": "vite preview"
     },
     "dependencies": {
+        "@netlify/blobs": "^11.1.15",
         "@tailwindcss/vite": "^4.3.0",
         "autoprefixer": "^10.5.0",
+        "fflate": "^0.8.2",
         "framer-motion": "^12.40.0",
         "html2canvas": "^1.4.1",
         "jspdf": "^2.5.2",

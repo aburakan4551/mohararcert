@@ -210,7 +210,7 @@ export default function StressConsole() {
 
     // ── STRESS SIMULATOR 1: Seed 500+ Certificates ──
     const handleSeedStressTest = async () => {
-        if (!window.confirm('تنبيه: هل أنت متأكد من توليد وحقن 500 شهادة رسمية دفعة واحدة؟ سيتم اختبار مرونة وقدرة التخزين والفلترة بقاعدة البيانات.')) return;
+        if (!window.confirm('تنبيه: هل أنت متأكد من توليد وحقن 500 مسودة لفحص الجهد دفعة واحدة؟ سيتم اختبار مرونة وقدرة التخزين والفلترة بقاعدة البيانات.')) return;
         setSeeding(true);
         try {
             const templates = await templateService.getAll();
@@ -225,27 +225,17 @@ export default function StressConsole() {
                     event: 'مبادرة الفحص والتدقيق والأداء الأمني الموحد لوزارة الصحة',
                     date: '25 ذو القعدة 1447هـ',
                     serial: `STRESS${202600000 + i}`,
-                    status: 'FINAL_APPROVED',
                     createdBy: currentUser.id || 'usr-4',
                     creatorName: currentUser.name || 'المشرف العام للأنظمة',
                     templateId: defaultTplId,
-                    showQR: true,
-                    managerSnapshot: {
-                        directorName: settings?.directorName || 'مدير عام فرع الوزارة',
-                        directorTitle: settings?.directorTitle || 'مدير عام وزارة الصحة بالحدود الشمالية',
-                        directorSignature: settings?.directorSignature || '',
-                        stamp: settings?.stamp || '',
-                        stampSize: 120,
-                        stampRotation: -8,
-                        approvedAt: new Date().toISOString()
-                    }
+                    showQR: true
                 };
                 promises.push(dbService.create(certData));
             }
 
             await Promise.all(promises);
             await auditService.log('STRESS_TEST_SEED', user, 'توليد وحقن 500 شهادة بنجاح لفحص الاستقرار وقاعدة البيانات');
-            alert('تم بنجاح حقن 500 شهادة رسمية! قاعدة البيانات المحلية أبدت استقراراً تاماً.');
+            alert('تم بنجاح حقن 500 مسودة لفحص الجهد! قاعدة البيانات المحلية أبدت استقراراً تاماً.');
             fetchCounts();
         } catch (err) {
             alert('فشل حقن البيانات: ' + err.message);
@@ -276,6 +266,7 @@ export default function StressConsole() {
                     updateProgress(20);
                     
                     const mockDataContext = {
+                        status: 'DESIGN',
                         recipient_name: `مستفيد الجهد الفوقي #${i}`,
                         certificate_title: 'شهادة شكر وتقدير رسمية',
                         reason: 'لمشاركتكم المتميزة في نجاح مبادرة التحول الرقمي بوزارة الصحة الحدود الشمالية.',

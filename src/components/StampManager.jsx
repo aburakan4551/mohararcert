@@ -1,6 +1,5 @@
 import React from 'react'
 import SignatureUploader from './SignatureUploader'
-import { STAMP_PRESETS } from '../config/assetPresets'
 
 /**
  * Stamp Manager - controls stamp upload, presets, size, opacity, and rotation.
@@ -21,7 +20,6 @@ export default function StampManager({ settings, onSettingsChange }) {
                 value={stamp}
                 onChange={(v) => update('stamp', v)}
                 hint="PNG بخلفية شفافة - الختم سيظهر في وسط أسفل الشهادة"
-                presets={STAMP_PRESETS}
             />
 
             {stamp && (

@@ -9,10 +9,13 @@
  *   This means: changing identity settings in SystemSettings instantly updates ALL templates.
  */
 
-import React, { forwardRef, useEffect, useRef, useState } from 'react';
+import React, { forwardRef, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
-import { getFieldMeta, resolveFieldValue, resolveDynamicField, getLayerZIndex } from '../FieldEngine/FieldEngine';
+import { getFieldMeta, resolveFieldValue, resolveDynamicField, getLayerZIndex, formatAddressedName } from '../FieldEngine/FieldEngine';
+import { computeCertificateLayout, ensureCertificateFonts } from '../TypographyEngine/certificateLayout';
+import { printedTextCss, printedFonts } from '../FormEngine/fieldAppearance';
 import { useAuth } from '../../context/AuthContext';
+import { isRetiredAsset } from '../../config/retiredAssets';
 
 /* A4 Paper Dimensions at 96dpi */
 const A4_LANDSCAPE_W = 1122.5; // 297mm at 96dpi
@@ -20,9 +23,24 @@ const A4_LANDSCAPE_H = 793.7;  // 210mm at 96dpi
 const A4_PORTRAIT_W  = 793.7;  // 210mm at 96dpi
 const A4_PORTRAIT_H  = 1122.5; // 297mm at 96dpi
 
-const TemplateRenderer = forwardRef(({ template, dataContext, width = 800, settings: customSettings }, ref) => {
+// Form inputs that duplicate a field already printed by the template itself
+const MAPPED_TEMPLATE_FIELDS = {
+    recipientName: 'recipient_name',
+    reasonText: 'reason',
+    issueDate: 'date',
+    certificateNumber: 'serial_number'
+};
+
+// Keeps forms like "جهوده/ا" and "له/لها" on one line instead of breaking after the slash
+const keepSlashedWords = (text) => String(text).split(/([^\s/]{1,20}\/[^\s/]{1,20})/).map((part, i) => (
+    i % 2 ? <span key={i} style={{ whiteSpace: 'nowrap' }}>{part}</span> : part
+));
+
+const TemplateRenderer = forwardRef(({ template, dataContext, width = 800, settings: customSettings, letterhead = false }, ref) => {
     const containerRef = useRef(null);
-    const [scale, setScale] = useState(1);
+    const textNodes = useRef({});
+    const [layout, setLayout] = useState({});
+    const [fontsReady, setFontsReady] = useState('');
 
     let authSettings = null;
     try {
@@ -39,10 +57,47 @@ const TemplateRenderer = forwardRef(({ template, dataContext, width = 800, setti
     const BASE_WIDTH = isPortrait ? A4_PORTRAIT_W : A4_LANDSCAPE_W;
     const aspectRatio = isPortrait ? (A4_PORTRAIT_W / A4_PORTRAIT_H) : (A4_LANDSCAPE_W / A4_LANDSCAPE_H);
     const height = width / aspectRatio;
+    const BASE_HEIGHT = BASE_WIDTH / aspectRatio;
 
+    // The page is always laid out at its real A4 size and zoomed as a whole, so line
+    // breaks in a small preview are exactly those of the exported PDF.
+    const viewScale = width / BASE_WIDTH;
+    const scale = 1;
+
+    // ── Resolve fields for the current page ───────────────────────────────
+    // Multi-page: for single-page preview just use page 0
+    const pageFields = (template?.pages?.length > 0 && template.pages[0]?.fields) || template?.fields || [];
+    // Official paper: no certificate title, and the remaining texts share its space
+    const activeFields = letterhead ? pageFields.filter(f => f.fieldId !== 'certificate_title') : pageFields;
+
+    const fieldKey = (field, idx) => field._uid || String(idx);
+    const getTextValue = (field, meta) => {
+        const value = resolveFieldValue(field, meta, dataContext, settings);
+        if (value && field.nameFormat === 'addressed' && !dataContext?.recipient_verbatim) {
+            return formatAddressedName(value, settings.official_titles || settings.prefixes);
+        }
+        return value || `[${meta.label}]`;
+    };
+
+    const autoFitFields = activeFields
+        .map((field, idx) => ({ field, key: fieldKey(field, idx), meta: getFieldMeta(field.fieldId) }))
+        .filter(({ field, meta }) => field.autoFit && !field.hidden && (meta?.type === 'text' || meta?.type === 'textarea'));
+    const layoutSignature = JSON.stringify(autoFitFields.map(({ field, meta }) => [field, getTextValue(field, meta)]));
+
+    const usedFonts = [...activeFields, ...printedFonts(dataContext?.formFields)];
+    const fontSignature = usedFonts.map(f => `${f.fontWeight || ''} ${f.fontFamily || ''}`).join('|');
     useEffect(() => {
-        setScale(width / BASE_WIDTH);
-    }, [width, BASE_WIDTH]);
+        let alive = true;
+        ensureCertificateFonts(usedFonts).then(() => { if (alive) setFontsReady(fontSignature); });
+        return () => { alive = false; };
+    }, [fontSignature]);
+
+    useLayoutEffect(() => {
+        const items = autoFitFields
+            .map(({ field, key, meta }) => ({ field, key, node: textNodes.current[key], baseSize: field.fontSize || meta.defaultFontSize }))
+            .filter(i => i.node);
+        setLayout(items.length ? computeCertificateLayout(items, BASE_HEIGHT, letterhead) : {});
+    }, [layoutSignature, fontsReady, BASE_HEIGHT, letterhead]);
 
     if (!template) {
         return (
@@ -51,15 +106,6 @@ const TemplateRenderer = forwardRef(({ template, dataContext, width = 800, setti
             </div>
         );
     }
-
-    // ── Resolve fields for the current page ───────────────────────────────
-    const activeFields = (() => {
-        if (template.pages && template.pages.length > 0) {
-            // Multi-page: flatten all pages (for single-page preview just use page 0)
-            return template.pages[0]?.fields || template.fields || [];
-        }
-        return template.fields || [];
-    })();
 
     return (
         <div
@@ -70,6 +116,7 @@ const TemplateRenderer = forwardRef(({ template, dataContext, width = 800, setti
             }}
             id="certificate-print-wrapper"
             data-orientation={orientation}
+            data-locked={['FINAL_APPROVED', 'ARCHIVED', 'DESIGN'].includes(dataContext?.status) ? undefined : 'true'}
             style={{
                 width: `${width}px`,
                 height: `${height}px`,
@@ -78,11 +125,21 @@ const TemplateRenderer = forwardRef(({ template, dataContext, width = 800, setti
                 overflow: 'hidden',
                 boxShadow: 'var(--shadow-card)',
                 direction: 'rtl',
-                userSelect: 'none'
+                userSelect: 'none',
+                // Keep the paper independent from the app's light/dark theme
+                colorScheme: 'light',
+                color: '#111111'
             }}
         >
+        <div style={{
+            position: 'absolute', top: 0, left: 0,
+            width: `${BASE_WIDTH}px`, height: `${BASE_HEIGHT}px`,
+            transform: viewScale === 1 ? 'none' : `scale(${viewScale})`,
+            transformOrigin: 'top left'
+        }}>
             {/* Background Image — supports both background (base64) and backgroundUrl */}
-            {(template.background || template.backgroundUrl) && (
+            {/* letterhead: the paper already carries the logo and decorations, so print text and signatures only */}
+            {!letterhead && (template.background || template.backgroundUrl) && (
                 <img
                     src={template.background || template.backgroundUrl}
                     alt="Template Background"
@@ -105,11 +162,13 @@ const TemplateRenderer = forwardRef(({ template, dataContext, width = 800, setti
 
                 // ── Unified value resolution via FieldEngine ──────────────
                 const value = resolveFieldValue(field, meta, dataContext, settings);
+                const key = fieldKey(field, idx);
+                const fitted = field.autoFit ? layout[key] : null;
 
                 // Base positioning style
                 const baseStyle = {
                     position: 'absolute',
-                    top: `${field.y}%`,
+                    top: fitted?.top !== undefined ? `${fitted.top}px` : `${field.y}%`,
                     left: `${field.x}%`,
                     transform: `translate(-50%, -50%) rotate(${field.rotation || 0}deg)`,
                     opacity: field.opacity || 1,
@@ -118,12 +177,13 @@ const TemplateRenderer = forwardRef(({ template, dataContext, width = 800, setti
 
                 // ── Render Text or Textarea ───────────────────────────────
                 if (meta.type === 'text' || meta.type === 'textarea') {
-                    const fontSize = (field.fontSize || meta.defaultFontSize) * scale;
+                    const fontSize = fitted?.fontSize || (field.fontSize || meta.defaultFontSize) * scale;
                     const letterSpacing = field.letterSpacing ? `${field.letterSpacing * scale}px` : 'normal';
-                    const displayValue = value || `[${meta.label}]`;
+                    const displayValue = getTextValue(field, meta);
                     return (
-                        <div key={field._uid || idx} style={{
+                        <div key={key} ref={node => { textNodes.current[key] = node; }} style={{
                             ...baseStyle,
+                            ...(field.autoFit ? { overflowWrap: 'break-word', textWrap: 'balance' } : null),
                             color: field.color || meta.defaultColor,
                             fontFamily: field.fontFamily || meta.defaultFontFamily,
                             fontWeight: field.fontWeight || meta.defaultWeight,
@@ -134,7 +194,14 @@ const TemplateRenderer = forwardRef(({ template, dataContext, width = 800, setti
                             lineHeight: field.lineHeight || 1.6,
                             letterSpacing: letterSpacing
                         }}>
-                            {displayValue}
+                            {field.underline ? (
+                                <span style={{
+                                    display: 'inline-block',
+                                    lineHeight: 1.4,
+                                    paddingBottom: '2px',
+                                    borderBottom: `2.5px solid ${field.underlineColor || field.color || meta.defaultColor}`
+                                }}>{displayValue}</span>
+                            ) : (field.autoFit ? keepSlashedWords(displayValue) : displayValue)}
                         </div>
                     );
                 }
@@ -144,7 +211,7 @@ const TemplateRenderer = forwardRef(({ template, dataContext, width = 800, setti
                     const imgWidth  = (field.width  || meta.defaultWidth)  * scale;
                     const imgHeight = (field.height || meta.defaultHeight) * scale;
 
-                    if (!value) return null; // Don't render empty image zones
+                    if (!value || isRetiredAsset(value)) return null; // Don't render empty image zones or removed files
 
                     return (
                         <img
@@ -177,6 +244,9 @@ const TemplateRenderer = forwardRef(({ template, dataContext, width = 800, setti
 
             {/* Dynamic Form Fields Overlay */}
             {(dataContext?.formFields || []).map((field) => {
+                const printedAs = MAPPED_TEMPLATE_FIELDS[field.certificateMapping];
+                if (printedAs && dataContext?.[printedAs] && activeFields.some(f => f.fieldId === printedAs && !f.hidden)) return null;
+
                 const isDynamic = ['signer_name', 'signer_title', 'approver_name', 'approver_title', 'signature_1', 'signature_2', 'signature_3', 'official_stamp'].includes(field.dynamicType || field.name);
                 
                 let value = '';
@@ -241,13 +311,15 @@ const TemplateRenderer = forwardRef(({ template, dataContext, width = 800, setti
                             whiteSpace: 'pre-wrap',
                             overflow: 'hidden',
                             zIndex: getLayerZIndex(field),
-                            direction: 'rtl'
+                            direction: 'rtl',
+                            ...printedTextCss(field)
                         }}
                     >
                         {value}
                     </div>
                 );
             })}
+        </div>
         </div>
     );
 });

@@ -5,9 +5,10 @@
 
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, Image as ImageIcon, Settings2, Trash2, ShieldCheck, ArrowLeft } from 'lucide-react';
+import { Plus, Image as ImageIcon, Settings2, Trash2, ShieldCheck, ArrowLeft, Palette } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext';
 import { dbService, templateService } from '../../../services/db';
+import { isProtectedTemplate } from '../../../engine/DesignEngine/templateDesign';
 import { Card, CardHeader, CardContent } from '../../cards/Card';
 import { Button } from '../../components/Button';
 import PageHeader from '../../layouts/PageHeader';
@@ -141,6 +142,7 @@ export default function TemplateStudio() {
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                                 <h4 style={{ fontSize: 'var(--text-body-sm)', fontWeight: 800, color: 'var(--text-primary)' }}>{tpl.name}</h4>
                                 <span style={{ fontSize: 'var(--text-micro)', color: 'var(--text-muted)' }}>{(tpl.fields || []).length} حقول معرفة (Mapped Fields)</span>
+                                {isProtectedTemplate(tpl) && <span style={{ fontSize: 'var(--text-micro)', fontWeight: 800, color: 'var(--color-warning)' }}>🔒 نموذج المدير العام — مقفل</span>}
                             </div>
 
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
@@ -156,10 +158,13 @@ export default function TemplateStudio() {
                                         {tpl.isOfficial ? 'القالب الرسمي' : 'تعيين كقالب رسمي'}
                                     </Button>
                                     <Button size="sm" variant="outline" style={{ flex: 1 }} leftIcon={Settings2} onClick={() => navigate(`/studio/mapper/${tpl.id}`)}>
-                                        تعديل خصائص القالب
+                                        {isProtectedTemplate(tpl) ? 'عرض (للقراءة فقط)' : 'تعديل خصائص القالب'}
                                     </Button>
                                 </div>
-                                <Button size="sm" variant="outline" style={{ color: 'var(--color-danger)', borderColor: 'rgba(239,68,68,0.3)' }} onClick={() => handleDelete(tpl.id)}>
+                                <Button size="sm" variant="outline" leftIcon={Palette} onClick={() => navigate(`/design/${tpl.id}`)}>
+                                    الألوان والخطوط والمحاذاة
+                                </Button>
+                                <Button size="sm" variant="outline" aria-label="حذف القالب" disabled={isProtectedTemplate(tpl)} title={isProtectedTemplate(tpl) ? 'نموذج المدير العام مقفل ولا يمكن حذفه' : 'حذف القالب'} style={{ color: 'var(--color-danger)', borderColor: 'rgba(239,68,68,0.3)' }} onClick={() => handleDelete(tpl.id)}>
                                     <Trash2 size={16} />
                                 </Button>
                             </div>

@@ -125,7 +125,6 @@ export default function DashboardLayout({
                         top: 0,
                         zIndex: 40,
                         height: 'var(--topbar-height)',
-                        background: 'rgba(255,255,255,0.92)',
                         backdropFilter: 'blur(16px)',
                         WebkitBackdropFilter: 'blur(16px)',
                         borderBottom: '1px solid var(--border-default)',
