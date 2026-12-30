@@ -10,6 +10,7 @@ import { jsPDF } from 'jspdf';
 import TemplateRenderer from '../TemplateRenderer/TemplateRenderer';
 import { diagnosticsStore } from '../../utils/diagnosticsStore';
 import { ensureCertificateFonts } from '../TypographyEngine/certificateLayout';
+import { printedFonts } from '../FormEngine/fieldAppearance';
 
 export class ExportEngine {
     /**
@@ -59,7 +60,7 @@ export class ExportEngine {
             // 2. Programmatically mount TemplateRenderer in virtual DOM
             root = createRoot(offscreenContainer);
             // Text is measured and rasterised, so the fonts must be there first
-            await ensureCertificateFonts([...(template.fields || []), ...(template.pages || []).flatMap(p => p.fields || [])]);
+            await ensureCertificateFonts([...(template.fields || []), ...(template.pages || []).flatMap(p => p.fields || []), ...printedFonts(dataContext?.formFields)]);
 
             // Support multi-page templates schema if present
             const pages = template.pages || [{ pageNum: 1, ...template }];

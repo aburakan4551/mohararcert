@@ -13,6 +13,7 @@ import React, { forwardRef, useEffect, useLayoutEffect, useRef, useState } from 
 import { QRCodeSVG } from 'qrcode.react';
 import { getFieldMeta, resolveFieldValue, resolveDynamicField, getLayerZIndex, formatAddressedName } from '../FieldEngine/FieldEngine';
 import { computeCertificateLayout, ensureCertificateFonts } from '../TypographyEngine/certificateLayout';
+import { printedTextCss, printedFonts } from '../FormEngine/fieldAppearance';
 import { useAuth } from '../../context/AuthContext';
 import { isRetiredAsset } from '../../config/retiredAssets';
 
@@ -83,10 +84,11 @@ const TemplateRenderer = forwardRef(({ template, dataContext, width = 800, setti
         .filter(({ field, meta }) => field.autoFit && !field.hidden && (meta?.type === 'text' || meta?.type === 'textarea'));
     const layoutSignature = JSON.stringify(autoFitFields.map(({ field, meta }) => [field, getTextValue(field, meta)]));
 
-    const fontSignature = activeFields.map(f => `${f.fontWeight || ''} ${f.fontFamily || ''}`).join('|');
+    const usedFonts = [...activeFields, ...printedFonts(dataContext?.formFields)];
+    const fontSignature = usedFonts.map(f => `${f.fontWeight || ''} ${f.fontFamily || ''}`).join('|');
     useEffect(() => {
         let alive = true;
-        ensureCertificateFonts(activeFields).then(() => { if (alive) setFontsReady(fontSignature); });
+        ensureCertificateFonts(usedFonts).then(() => { if (alive) setFontsReady(fontSignature); });
         return () => { alive = false; };
     }, [fontSignature]);
 
@@ -309,7 +311,8 @@ const TemplateRenderer = forwardRef(({ template, dataContext, width = 800, setti
                             whiteSpace: 'pre-wrap',
                             overflow: 'hidden',
                             zIndex: getLayerZIndex(field),
-                            direction: 'rtl'
+                            direction: 'rtl',
+                            ...printedTextCss(field)
                         }}
                     >
                         {value}

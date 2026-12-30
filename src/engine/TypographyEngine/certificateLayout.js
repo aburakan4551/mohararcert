@@ -3,14 +3,7 @@
  * fixed A4 base size, so preview, print and PDF all wrap text identically.
  */
 
-import { designFontFaceCss } from '../../config/certificateFonts.js';
-
-if (typeof document !== 'undefined' && !document.getElementById('certificate-design-fonts')) {
-    const style = document.createElement('style');
-    style.id = 'certificate-design-fonts';
-    style.textContent = designFontFaceCss();
-    document.head.appendChild(style);
-}
+import '../../config/certificateFonts.js'; // declares the fonts
 
 const FLOW_GAP = 8;
 const SPREAD_MAX_GAP = 40;

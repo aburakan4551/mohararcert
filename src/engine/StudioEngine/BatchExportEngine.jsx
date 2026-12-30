@@ -10,6 +10,7 @@ import { jsPDF } from 'jspdf';
 import { Zip, ZipPassThrough } from 'fflate';
 import TemplateRenderer from '../TemplateRenderer/TemplateRenderer';
 import { ensureCertificateFonts } from '../TypographyEngine/certificateLayout';
+import { printedFonts } from '../FormEngine/fieldAppearance';
 import { buildCertificateContext, getApprovedRenderSettings, resolveCertificateTemplate, certificateFileName } from '../CertificateView/certificateView';
 import { getPrintBlocker } from '../ApprovalEngine/approvalState';
 
@@ -42,7 +43,7 @@ async function renderPages(certs, { templates, settings, letterhead, onProgress 
             const cert = certs[i];
             const template = resolveCertificateTemplate(cert, templates);
             if (!template) throw new Error(`قالب الشهادة ${cert.serial} غير متوفر`);
-            await ensureCertificateFonts(template.pages?.[0]?.fields || template.fields);
+            await ensureCertificateFonts([...(template.pages?.[0]?.fields || template.fields || []), ...printedFonts(cert.formFields)]);
             const orientation = template.orientation === 'landscape' ? 'landscape' : 'portrait';
             const [w, h] = SIZES[orientation].px;
             host.style.width = `${w}px`;

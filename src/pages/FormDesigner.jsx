@@ -26,6 +26,9 @@ import { Card, CardHeader, CardContent } from '../ui/cards/Card';
 import { Button } from '../ui/components/Button';
 import PageHeader from '../ui/layouts/PageHeader';
 import FormRenderer from '../components/FormRenderer';
+import FormFieldView from '../components/FormFieldView';
+import FieldAppearanceEditor from '../components/FieldAppearanceEditor';
+import { textPartsOf } from '../engine/FormEngine/fieldAppearance';
 
 const A4_LANDSCAPE_W = 1122.5;
 const A4_LANDSCAPE_H = 793.7;
@@ -58,6 +61,14 @@ export default function FormDesigner() {
     const [saving, setSaving] = useState(false);
     const [previewMode, setPreviewMode] = useState(false);
     const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+
+    // Which text of the selected field is being formatted, and whether every field shows sample text
+    const [textPart, setTextPart] = useState('value');
+    const [showSamples, setShowSamples] = useState(false);
+    const propertiesRef = useRef(null);
+    const pickedOnCanvas = useRef(false);
+    const currentFields = useRef(fields);
+    currentFields.current = fields;
 
     // Canvas sizing
     const canvasContainerRef = useRef(null);
@@ -95,6 +106,16 @@ export default function FormDesigner() {
         measure();
         return () => ro.disconnect();
     }, [loading, previewMode]);
+
+    // Clicking a field on the page brings its properties into view, below the two toolboxes
+    useEffect(() => {
+        const card = propertiesRef.current;
+        if (card && pickedOnCanvas.current) {
+            const list = card.parentElement;
+            if (card.offsetTop - list.scrollTop > list.clientHeight / 2) list.scrollTop = card.offsetTop;
+        }
+        pickedOnCanvas.current = false;
+    }, [selectedFieldIds]);
 
     // ── AUTO SAVE ENGINE ──
     useEffect(() => {
@@ -144,7 +165,8 @@ export default function FormDesigner() {
         setSaving(true);
         try {
             await formService.update(id, { fields });
-            setHasUnsavedChanges(false);
+            // Changes made while the save was on its way still have to be saved
+            if (currentFields.current === fields) setHasUnsavedChanges(false);
             if (showNotification) alert('تم حفظ تصميم النموذج وحقوله بنجاح.');
         } catch (e) {
             alert('فشل حفظ التغييرات: ' + e.message);
@@ -227,7 +249,8 @@ export default function FormDesigner() {
             baseHeight: baseH,
             required: false,
             options: type === 'select' ? ['خيار ١', 'خيار ٢'] : [],
-            certificateMapping: ''
+            certificateMapping: '',
+            showLabel: true
         };
         setFields(prev => [...prev, newField]);
         setSelectedFieldIds([newField.id]);
@@ -309,7 +332,8 @@ export default function FormDesigner() {
                     baseHeight: baseH,
                     required: false,
                     options: dragData.type === 'select' ? ['خيار ١', 'خيار ٢'] : [],
-                    certificateMapping: ''
+                    certificateMapping: '',
+                    showLabel: true
                 };
                 setFields(prev => [...prev, newField]);
                 setSelectedFieldIds([newField.id]);
@@ -335,6 +359,8 @@ export default function FormDesigner() {
         if (isImmutable || previewMode) return;
         e.stopPropagation();
         e.preventDefault();
+        document.activeElement?.blur(); // finish what is being typed in the properties panel
+        pickedOnCanvas.current = true;
 
         // Multi-select toggle via Shift/Ctrl key
         if (e.shiftKey || e.ctrlKey) {
@@ -410,6 +436,12 @@ export default function FormDesigner() {
             return f;
         });
         setFields(updated);
+        setHasUnsavedChanges(true);
+    };
+
+    const replaceFields = (next) => {
+        if (isImmutable) return;
+        setFields(next);
         setHasUnsavedChanges(true);
     };
 
@@ -523,6 +555,7 @@ export default function FormDesigner() {
 
     const isImmutable = form?.usageCount > 0;
     const selectedField = fields.find(f => f.id === selectedFieldIds[0]) || null;
+    const activePart = selectedField && textPartsOf(selectedField).includes(textPart) ? textPart : 'value';
 
     if (loading) return <div style={{ padding: '24px', textAlign: 'center', fontWeight: 800 }}>جاري تحميل مصمم النماذج...</div>;
 
@@ -615,17 +648,19 @@ export default function FormDesigner() {
                             <FormRenderer
                                 formId={form.id}
                                 isPreview={true}
+                                draftFields={fields}
                                 onBack={() => setPreviewMode(false)}
                             />
                         </div>
                     </CardContent>
                 </Card>
             ) : (
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 280px', gap: '16px', minWidth: 0 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 320px', gap: '16px', minWidth: 0, alignItems: 'start' }}>
                     
                     {/* Visual Editor Canvas */}
                     <div 
                         ref={canvasContainerRef}
+                        className="form-designer-canvas"
                         style={{
                             background: '#0f172a',
                             borderRadius: '16px',
@@ -635,7 +670,6 @@ export default function FormDesigner() {
                             flexDirection: 'column',
                             alignItems: 'center',
                             justifyContent: 'center',
-                            position: 'relative',
                             minHeight: '600px',
                             overflow: 'hidden',
                             userSelect: 'none',
@@ -659,6 +693,11 @@ export default function FormDesigner() {
                                 <button onClick={handleDeleteFields} title="حذف الحقول المحددة" style={{ background: 'none', border: 'none', color: 'var(--color-danger)', cursor: 'pointer', padding: '4px' }}><Trash2 size={16} /></button>
                             </div>
                         )}
+
+                        <label style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#e2e8f0', fontSize: '11px', fontWeight: 700, alignSelf: 'flex-start', cursor: 'pointer' }}>
+                            <input type="checkbox" checked={showSamples} onChange={e => setShowSamples(e.target.checked)} style={{ accentColor: 'var(--color-primary-500)' }} />
+                            عرض نص تجريبي في الحقول
+                        </label>
 
                         {/* Canvas Frame */}
                         <div
@@ -704,49 +743,23 @@ export default function FormDesigner() {
                                     top: `${field.y * scale}px`,
                                     width: `${field.width * scale}px`,
                                     height: `${field.height * scale}px`,
-                                    border: isSelected ? '2px solid var(--color-primary-500)' : '1px dashed rgba(0,0,0,0.38)',
-                                    background: isSelected ? 'rgba(16, 185, 129, 0.08)' : 'rgba(255, 255, 255, 0.7)',
-                                    boxShadow: isSelected ? '0 0 8px rgba(16, 185, 129, 0.3)' : '0 1px 3px rgba(0,0,0,0.04)',
-                                    borderRadius: '6px',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
+                                    // Drawn outside the box, so the field itself looks exactly as in the form
+                                    outline: isSelected ? '2px solid var(--color-primary-500)' : '1px dashed rgba(0,0,0,0.3)',
+                                    outlineOffset: '1px',
                                     cursor: isImmutable ? 'not-allowed' : 'move',
                                     zIndex: getLayerZIndex(field)
                                 };
 
-                                const isDynamic = ['signer_name', 'signer_title', 'approver_name', 'approver_title', 'signature_1', 'signature_2', 'signature_3', 'official_stamp'].includes(field.dynamicType || field.name);
-                                const resolvedVal = isDynamic ? resolveDynamicField(field.dynamicType || field.name, { status: 'DESIGN' }, settings) : '';
-
                                 return (
                                     <div
                                         key={field.id}
+                                        data-field={field.name}
+                                        title={`${field.label} (${field.name})`}
                                         style={fieldStyle}
                                         onMouseDown={(e) => handleCanvasMouseDown(e, field, 'drag')}
                                     >
-                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', alignItems: 'center', pointerEvents: 'none', direction: 'rtl', padding: '4px', width: '100%', height: '100%', justifyContent: 'center', overflow: 'hidden' }}>
-                                            {isDynamic ? (
-                                                (field.type === 'signature' || field.type === 'stamp' || field.type === 'image') ? (
-                                                    resolvedVal ? (
-                                                        <img src={resolvedVal} alt={field.label} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
-                                                    ) : (
-                                                        <span style={{ fontSize: '9px', color: 'var(--text-muted)', fontWeight: 800 }}>{field.label} (غير متوفر)</span>
-                                                    )
-                                                ) : (
-                                                    <span style={{ fontSize: '11px', fontWeight: 800, color: '#0f172a', textAlign: 'center', whiteSpace: 'pre-wrap' }}>
-                                                        {resolvedVal || `[${field.label}]`}
-                                                    </span>
-                                                )
-                                            ) : (
-                                                <>
-                                                    <span style={{ fontSize: '11px', fontWeight: 800, color: '#0f172a', textAlign: 'center' }}>
-                                                        {field.label}
-                                                    </span>
-                                                    <span style={{ fontSize: '8.5px', fontWeight: 700, color: 'var(--text-muted)' }}>
-                                                        {field.name}
-                                                    </span>
-                                                </>
-                                            )}
+                                        <div style={{ width: '100%', height: '100%', pointerEvents: 'none' }}>
+                                            <FormFieldView field={field} scale={scale} settings={settings} design sample={showSamples || (isSelected && field.id === selectedField?.id && activePart === 'value')} />
                                         </div>
 
                                         {/* Resize anchor */}
@@ -774,7 +787,7 @@ export default function FormDesigner() {
                     </div>
 
                     {/* Sidebar tools */}
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                    <div className="custom-scrollbar form-designer-tools">
                         
                         {/* Field Toolbox */}
                         <Card>
@@ -887,7 +900,7 @@ export default function FormDesigner() {
 
                         {/* Selected Field Configuration form */}
                         {selectedField ? (
-                            <Card>
+                            <div ref={propertiesRef}><Card>
                                 <CardHeader>
                                     <h3 style={{ fontSize: '12px', fontWeight: 800 }}>تعديل خصائص الحقل</h3>
                                 </CardHeader>
@@ -978,6 +991,18 @@ export default function FormDesigner() {
                                         </>
                                     )}
 
+                                    <FieldAppearanceEditor
+                                        field={selectedField}
+                                        fields={fields}
+                                        selectedIds={selectedFieldIds}
+                                        page={{ width: baseW, height: baseH }}
+                                        disabled={isImmutable}
+                                        part={activePart}
+                                        onPartChange={setTextPart}
+                                        onChange={next => replaceFields(fields.map(f => (f.id === next.id ? next : f)))}
+                                        onChangeAll={replaceFields}
+                                    />
+
                                     {/* Coordinate parameters */}
                                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', borderTop: '1px solid var(--border-default)', paddingTop: '10px', marginTop: '6px' }}>
                                         <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
@@ -987,14 +1012,6 @@ export default function FormDesigner() {
                                         <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
                                             <span style={{ fontSize: '9px', color: 'var(--text-muted)', fontWeight: 700 }}>الموقع Y (بكسل):</span>
                                             <span style={{ fontSize: '12px', fontWeight: 800, color: 'var(--text-primary)' }}>{selectedField.y}px</span>
-                                        </div>
-                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', marginTop: '4px' }}>
-                                            <span style={{ fontSize: '9px', color: 'var(--text-muted)', fontWeight: 700 }}>العرض W (بكسل):</span>
-                                            <span style={{ fontSize: '12px', fontWeight: 800, color: 'var(--text-primary)' }}>{selectedField.width}px</span>
-                                        </div>
-                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', marginTop: '4px' }}>
-                                            <span style={{ fontSize: '9px', color: 'var(--text-muted)', fontWeight: 700 }}>الارتفاع H (بكسل):</span>
-                                            <span style={{ fontSize: '12px', fontWeight: 800, color: 'var(--text-primary)' }}>{selectedField.height}px</span>
                                         </div>
                                     </div>
 
@@ -1018,7 +1035,7 @@ export default function FormDesigner() {
                                     )}
 
                                 </CardContent>
-                            </Card>
+                            </Card></div>
                         ) : (
                             <div style={{ padding: '20px', textAlign: 'center', background: 'var(--bg-surface)', border: '1px dashed var(--border-strong)', borderRadius: '16px', color: 'var(--text-muted)', fontSize: '11px', fontWeight: 700 }}>
                                 حدد حقل إدخال على لوحة الرسم للتحكم بإعداداته وتنسيقه وإحداثياته.
