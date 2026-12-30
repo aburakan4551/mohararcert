@@ -96,9 +96,9 @@ export const getApprovalStage = (cert) => {
     }
 };
 
-/** An old certificate whose signature file was removed from the site; null when nothing is lost. */
+/** An old certificate whose signature or stamp file was removed from the site; null when nothing is lost. */
 export const getLostImageBlocker = (cert) => (hasRetiredAsset(cert)
-    ? 'صورة التوقيع الأصلية غير متاحة. يرفعها مدير النظام من «إعدادات الهوية» فتعود الشهادة كما كانت'
+    ? 'صورة التوقيع أو الختم الأصلية غير متاحة. يرفعها مدير النظام من «إعدادات الهوية» فتعود الشهادة كما كانت'
     : null);
 
 /** Why a certificate may not be printed or issued yet; null when it may. */

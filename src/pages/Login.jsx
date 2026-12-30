@@ -9,6 +9,7 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 import { logger } from '../utils/debug';
 import { dbService, authService } from '../services/db';
+import { IS_TRIAL } from '../config/trialMode';
 
 export default function Login() {
     const { user, login } = useAuth();
@@ -108,7 +109,7 @@ export default function Login() {
         }
     };
 
-    const demoAccounts = [
+    const demoAccounts = IS_TRIAL ? [] : [
         { role: 'منشئ المعاملات', email: 'creator@moh.gov.sa', icon: '✍️', color: 'var(--color-primary-600)' },
         { role: 'مساعد المدير', email: 'assistant@moh.gov.sa', icon: '🔏', color: 'var(--color-accent-500)' },
         { role: 'المدير العام', email: 'manager@moh.gov.sa', icon: '👑', color: '#F59E0B' },
@@ -553,7 +554,8 @@ export default function Login() {
                             </div>
                         </form>
 
-                        {/* Demo Accounts */}
+                        {/* Demo Accounts (never listed in the trial) */}
+                        {!IS_TRIAL && (
                         <div style={{ marginTop: '24px', paddingTop: '20px', borderTop: '1px solid var(--border-default)' }}>
                             <p style={{
                                 fontSize: '11px', fontWeight: 700,
@@ -607,6 +609,7 @@ export default function Login() {
                                 ))}
                             </div>
                         </div>
+                        )}
                     </div>
 
                     {/* Footer */}

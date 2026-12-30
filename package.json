@@ -8,6 +8,7 @@
         "build": "vite build",
         "export": "node scripts/export-static.mjs",
         "hash-password": "node scripts/hash-password.mjs",
+        "trial-accounts": "node scripts/trial-accounts.mjs",
         "preview": "vite preview"
     },
     "dependencies": {

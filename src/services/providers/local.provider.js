@@ -11,6 +11,8 @@ import { packImages, unpackImages, mapStrings } from '../imageVault.js';
 import { isRetiredAsset, hasRetiredAsset, matchRetiredAsset } from '../../config/retiredAssets.js';
 import { sealTemplates, assertLocked, restoreLocked, LOCK_MESSAGE } from '../templateLock.js';
 import { verifyLoginPassword } from '../loginPassword.js';
+import { trialLogin, trialLogout, trialUser } from '../trialSession.js';
+import { IS_TRIAL, TRIAL_IMAGES } from '../../config/trialMode.js';
 import { assertTransition, assertIssuable, isFinalized } from '../../engine/ApprovalEngine/approvalState.js';
 import { createApprovedSnapshot, isFrozen, pinTemplate, missingBackgrounds, readAsDataUrls } from '../../engine/CertificateView/approvedSnapshot.js';
 import {
@@ -19,7 +21,8 @@ import {
 } from '../../config/ministryCertificateTemplate.js';
 
 
-const MOCK_USERS = [
+// In the trial the server holds the accounts; the browser only ever knows the signed-in one
+const MOCK_USERS = IS_TRIAL ? [] : [
     { id: 'usr-1', email: 'creator@moh.gov.sa', role: 'CREATOR', name: 'سلمان الرويلي' },
     { id: 'usr-2', email: 'assistant@moh.gov.sa', role: 'ASSISTANT_MANAGER', name: 'مساعد المدير العام للتخطيط' },
     { id: 'usr-2b', email: 'aalanazi142@moh.gov.sa', role: 'ASSISTANT_MANAGER', name: 'مساعد المدير العام للتخطيط' },
@@ -82,7 +85,8 @@ const DEFAULT_SETTINGS = {
         ASSISTANT_MANAGER: ['VIEW_PENDING', 'APPROVE_VISA', 'REJECT_VISA', 'RETURN_VISA'],
         GENERAL_MANAGER: ['VIEW_PENDING', 'APPROVE_FINAL', 'REJECT_FINAL', 'BULK_APPROVE'],
         SUPER_ADMIN: ['*']
-    }
+    },
+    ...(IS_TRIAL ? TRIAL_IMAGES : null)
 };
 
 const SEED_TEMPLATES = [createMinistryTemplate()];
@@ -418,7 +422,7 @@ class LocalDatabase {
         }
     }
 
-    // A signature setting that names a removed public file counts as not uploaded
+    // A signature or stamp setting that names a removed public file counts as not uploaded
     dropRetiredSettings() {
         const key = this.prefix + 'settings';
         const settings = JSON.parse(localStorage.getItem(key));
@@ -572,8 +576,27 @@ const sessionUser = () => {
     }
 };
 
+// Keeps the copies other modules read equal to the server's answer, whatever was in the browser
+const storeTrialUser = (user) => {
+    if (user) {
+        sessionStorage.setItem('current_user_session', JSON.stringify(user));
+        db.setItem('users', [user]);
+    } else {
+        sessionStorage.removeItem('current_user_session');
+    }
+    return user;
+};
+
+// Who is acting: in the trial the server decides, not the caller or the browser's storage
+const actingUser = async (claimed) => {
+    if (!IS_TRIAL) return claimed;
+    const user = storeTrialUser(await trialUser());
+    if (!user) throw new Error('انتهت الجلسة. سجّل الدخول من جديد.');
+    return user;
+};
+
 const requireSystemAdmin = async (operation, targetId) => {
-    const user = sessionUser();
+    const user = await actingUser(sessionUser());
     if (user?.role === 'SUPER_ADMIN') return user;
     await localProvider.audit.log('ADMIN_ONLY_BLOCKED', user, `مُنعت محاولة ${operation}: الصلاحية لمدير النظام فقط`, targetId);
     throw new Error('هذه الصلاحية لمدير النظام فقط');
@@ -627,6 +650,7 @@ export const localProvider = {
     // 🔐 AUTH OPERATIONS
     auth: {
         async login(email, password) {
+            if (IS_TRIAL) return storeTrialUser(await trialLogin(email, password));
             if (!await verifyLoginPassword(password)) {
                 throw new Error('كلمة المرور المدخلة غير صحيحة');
             }
@@ -640,6 +664,7 @@ export const localProvider = {
         },
         async getCurrentUser() {
             try {
+                if (IS_TRIAL) return storeTrialUser(await trialUser({ fresh: true }));
                 const session = sessionStorage.getItem('current_user_session');
                 return session ? JSON.parse(session) : null;
             } catch (e) {
@@ -647,6 +672,7 @@ export const localProvider = {
             }
         },
         async logout() {
+            if (IS_TRIAL) await trialLogout();
             sessionStorage.removeItem('current_user_session');
             return true;
         },
@@ -655,6 +681,7 @@ export const localProvider = {
         },
         async updateUserRole(userId, newRole) {
             await requireSystemAdmin('تغيير دور مستخدم', userId);
+            if (IS_TRIAL) throw new Error('أدوار الحسابات ثابتة في نسخة التجربة');
             const users = db.getItem('users');
             const updated = users.map(u => u.id === userId ? { ...u, role: newRole } : u);
             db.setItem('users', updated);
@@ -714,7 +741,8 @@ export const localProvider = {
             db.setItem('certificates', filtered);
             return true;
         },
-        async transitionWorkflow(id, nextStage, user, comments = '') {
+        async transitionWorkflow(id, nextStage, claimedUser, comments = '') {
+            const user = await actingUser(claimedUser);
             const certs = db.getItem('certificates');
             const idx = certs.findIndex(c => c.id === id);
             if (idx === -1) throw new Error('الشهادة غير موجودة');
@@ -810,7 +838,8 @@ export const localProvider = {
             });
         },
         // Final issue: a recorded act after all signatures; the approved content is not touched
-        async issue(id, user) {
+        async issue(id, claimedUser) {
+            const user = await actingUser(claimedUser);
             const certs = db.getItem('certificates');
             const idx = certs.findIndex(c => c.id === id);
             if (idx === -1) throw new Error('الشهادة غير موجودة');
@@ -1100,6 +1129,11 @@ export const localProvider = {
             }
 
             db.setItem('settings', merged);
+            const stamp = merged.official_seal || '';
+            if (stamp !== (current.official_seal || current.stamp || current.official_stamp || '')) {
+                const restored = await db.restoreRetiredImage(stamp);
+                if (restored) await localProvider.audit.log('SIGNATURE_IMAGE', sessionUser(), `استعادة صورة الختم الأصلية في ${restored} شهادة قديمة`, 'settings');
+            }
             for (const { label, before, after } of changes) {
                 await localProvider.audit.log('SIGNATURE_IMAGE', admin, `${!after ? 'حذف' : before ? 'استبدال' : 'رفع'} ${label}`, 'settings');
                 const restored = await db.restoreRetiredImage(after);

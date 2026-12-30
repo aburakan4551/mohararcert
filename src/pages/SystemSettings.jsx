@@ -97,7 +97,7 @@ export default function SystemSettings() {
         goldColor: settings?.goldColor || '#D4A017',
     });
 
-    // Old certificates that still name a signature file removed from the site
+    // Old certificates that still name a signature or stamp file removed from the site
     const countLostImages = useCallback(async () => {
         if (isAdmin) setLostImages((await dbService.getAll()).filter(hasRetiredAsset).length);
     }, [isAdmin]);
@@ -337,7 +337,7 @@ export default function SystemSettings() {
                             )}
                             {lostImages > 0 && (
                                 <div role="alert" data-testid="lost-images" style={{ padding: '12px 16px', borderRadius: 'var(--radius-lg)', background: 'var(--color-warning-bg)', border: '1px solid var(--color-warning-border)', color: 'var(--text-primary)', fontSize: '13px' }}>
-                                    {lostImages} شهادة قديمة تحتاج إلى صورة التوقيع الأصلية. ارفع الملف الأصلي من النسخة الاحتياطية ثم احفظ، فتُستعاد تلقائياً. بعدها يمكنك استبدال الصورة.
+                                    {lostImages} شهادة قديمة تحتاج إلى صورة التوقيع أو الختم الأصلية. ارفع الملف الأصلي في مكانه من النسخة الاحتياطية ثم احفظ، فتُستعاد تلقائياً. بعدها يمكنك استبدال الصورة.
                                 </div>
                             )}
 
