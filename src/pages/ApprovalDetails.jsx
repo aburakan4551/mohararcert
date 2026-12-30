@@ -1,15 +1,23 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { dbService, templateService, auditService, notificationService } from '../services/db';
 import TemplateRenderer from '../engine/TemplateRenderer/TemplateRenderer';
 import { exportSinglePDF, printElements } from '../utils/pdfExport';
 import { ExportEngine } from '../engine/StudioEngine/ExportEngine';
+import { buildCertificateContext, getApprovedRenderSettings, resolveCertificateTemplate } from '../engine/CertificateView/certificateView';
+import { isFrozen } from '../engine/CertificateView/approvedSnapshot';
+import { getApprovalStage, getMissingImages, canUseLetterhead, formatApprovalTime, STAGE } from '../engine/ApprovalEngine/approvalState';
+import CorrectionDialog from '../components/CorrectionDialog';
+import CorrectionHistory from '../components/CorrectionHistory';
+import SignatureStatus from '../components/SignatureStatus';
+import CertificatePrintDialog from '../components/CertificatePrintDialog';
 import { getRecipientDisplayName } from '../engine/FieldEngine/FieldEngine';
 import {
     ArrowRight, CheckCircle, AlertTriangle, FileText, Clock,
     MessageSquare, ShieldAlert, Sparkles, Printer, Download,
     ShieldCheck, XCircle,
+    FilePenLine,
 } from 'lucide-react';
 import { logger } from '../utils/debug';
 import { motion } from 'framer-motion';
@@ -47,6 +55,9 @@ export default function ApprovalDetails() {
     const [processing, setProcessing] = useState(false);
     const [exporting,  setExporting]  = useState(false);
     const [scale,      setScale]      = useState(0.5);
+    const [letterheadOpen, setLetterheadOpen] = useState(false);
+    const [searchParams] = useSearchParams();
+    const [correcting, setCorrecting] = useState(searchParams.get('correct') === '1');
 
     const certRef            = useRef();
     const previewContainerRef = useRef();
@@ -74,8 +85,8 @@ export default function ApprovalDetails() {
             const data = await dbService.getById(id);
             if (!data) { alert('المعاملة غير موجودة'); navigate('/dashboard'); return; }
             setCert(data);
-            if (data.frozenTemplate) {
-                setTemplate(data.frozenTemplate);
+            if (data.frozenTemplate || isFrozen(data)) {
+                setTemplate(resolveCertificateTemplate(data));
             } else if (data.templateId) {
                 const tpl = await templateService.getById(data.templateId);
                 setTemplate(tpl);
@@ -155,7 +166,8 @@ export default function ApprovalDetails() {
 
     const getApprovedSettings = () => {
         if (!cert) return settings;
-        
+        if (isFrozen(cert)) return getApprovedRenderSettings(cert, settings);
+
         const merged = { ...settings };
         const status = cert.status || 'DRAFT';
 
@@ -210,21 +222,10 @@ export default function ApprovalDetails() {
         try {
             await auditService.log('EXPORT_PDF', user, `تصدير PDF عبر محرك التصدير الافتراضي: ${cert.serial}`, cert.id);
             
-            const previewName = getRecipientDisplayName(cert);
-            const dataContext = {
-                recipient_name: previewName,
-                certificate_title: 'شهادة شكر وتقدير',
-                reason: cert.reasonText || cert.reason || '',
-                date: cert.date || '',
-                serial_number: cert.serial,
-                qr_code: cert.showQR ? `CERT:${cert.serial}|${previewName}` : '',
-                formFields: cert.formFields,
-                formValues: cert.formValues
-            };
-
+            // certData is the exact context of the on-screen preview (status + approval snapshots)
             await ExportEngine.exportHeadless(
                 template,
-                dataContext,
+                certData,
                 getApprovedSettings(),
                 {
                     filename: `شهادة-${previewName}.pdf`,
@@ -235,6 +236,21 @@ export default function ApprovalDetails() {
             alert('فشل تصدير PDF: ' + e.message);
         } finally {
             setExporting(false);
+        }
+    };
+
+    const handleIssue = async () => {
+        const missing = getMissingImages(cert);
+        const warning = missing.length ? `\n\nتنبيه: لا توجد صورة لـ: ${missing.join('، ')}.` : '';
+        if (!window.confirm(`تأكيد الإصدار النهائي للشهادة ${cert.serial}؟${warning}`)) return;
+        setProcessing(true);
+        try {
+            await dbService.issue(cert.id, user);
+            await loadCertDetails();
+        } catch (e) {
+            alert(e.message);
+        } finally {
+            setProcessing(false);
         }
     };
 
@@ -261,25 +277,13 @@ export default function ApprovalDetails() {
     }
 
     const previewName = getRecipientDisplayName(cert);
-    const certData = {
-        recipientName: previewName,
-        event: cert.event,
-        date: cert.date,
-        serial: cert.serial,
-        recipient_name: previewName,
-        certificate_title: 'شهادة شكر وتقدير',
-        reason: cert.reasonText || cert.event,
-        serial_number: cert.serial,
-        qr_code: cert.showQR ? `CERT:${cert.serial}|${previewName}|STATUS:${cert.status}` : '',
-        certificateSnapshot: cert.certificateSnapshot,
-        assistantSnapshot: cert.assistantSnapshot,
-        managerSnapshot: cert.managerSnapshot,
-        formFields: cert.formFields,
-        formValues: cert.formValues,
-        status: cert.status
-    };
+    const certData = buildCertificateContext(cert);
+    const stage = getApprovalStage(cert);
+    const canIssue = stage === STAGE.READY || stage === STAGE.COMPLETE;
 
     const isFinalOrArchived = cert.status === 'FINAL_APPROVED' || cert.status === 'ARCHIVED';
+
+    const canCorrect = user.role === 'SUPER_ADMIN' && isFinalOrArchived && isFrozen(cert);
 
     console.log(`[APPROVAL FLOW AUDIT - ApprovalDetails]`, {
         certificateStatus: cert.status,
@@ -326,10 +330,28 @@ export default function ApprovalDetails() {
                         </h2>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '3px' }}>
                             {getStatusBadge(cert.status)}
+                            <Badge variant={stage.variant} dot>{stage.label}</Badge>
+                            {cert.corrections?.length > 0 && <Badge variant="info">مصححة — النسخة {cert.corrections.length + 1}</Badge>}
                         </div>
                     </div>
                 </div>
 
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                {canUseLetterhead(user) && (
+                    <Button variant="outline" size="sm" onClick={() => setLetterheadOpen(true)} leftIcon={Printer}>
+                        طباعة على الورق الرسمي
+                    </Button>
+                )}
+                {canCorrect && (
+                    <Button variant="outline" size="sm" onClick={() => setCorrecting(true)} leftIcon={FilePenLine}>
+                        تصحيح شهادة معتمدة
+                    </Button>
+                )}
+                {canIssue && (
+                    <Button variant="accent" size="sm" onClick={handleIssue} disabled={processing} leftIcon={ShieldCheck}>
+                        إصدار نهائي
+                    </Button>
+                )}
                 {isFinalOrArchived && (
                     <div style={{ display: 'flex', gap: '10px' }}>
                         <Button variant="outline" size="sm" onClick={handlePrint} leftIcon={Printer}>
@@ -340,7 +362,11 @@ export default function ApprovalDetails() {
                         </Button>
                     </div>
                 )}
+                </div>
             </div>
+
+            {correcting && canCorrect && <CorrectionDialog cert={cert} onClose={() => setCorrecting(false)} onSaved={async () => { await loadCertDetails(); setCorrecting(false); }} />}
+            {letterheadOpen && <CertificatePrintDialog certs={[cert]} letterhead onClose={() => setLetterheadOpen(false)} />}
 
             {cert.legacyCorruptionDetected && (
                 <div style={{
@@ -453,6 +479,16 @@ export default function ApprovalDetails() {
                 {/* RIGHT: Info + Timeline + Actions */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
 
+                    {/* ── Signatures ── */}
+                    <Card>
+                        <CardHeader>
+                            <h3 style={{ fontSize: 'var(--text-body-sm)', fontWeight: 800, color: 'var(--text-primary)' }}>حالة التوقيعات</h3>
+                        </CardHeader>
+                        <CardContent><SignatureStatus cert={cert} /></CardContent>
+                    </Card>
+
+                    <CorrectionHistory cert={cert} onChanged={loadCertDetails} />
+
                     {/* ── Metadata ── */}
                     <Card>
                         <CardHeader>
@@ -477,6 +513,7 @@ export default function ApprovalDetails() {
                                     { label: 'المناسبة / الموضوع', value: cert.event },
                                     { label: 'التاريخ المطبوع', value: cert.date, mono: true },
                                     { label: 'منشئ المعاملة', value: cert.creatorName || 'مستخدم النظام' },
+                                    { label: 'التصميم', value: template ? `${template.name} — إصدار ${template.version || 1}` : '' },
                                     { label: 'الحالة الإجرائية', value: getStatusBadge(cert.status), isNode: true },
                                 ].map((row, i, arr) => (
                                     <div
@@ -549,6 +586,7 @@ export default function ApprovalDetails() {
                                             FINAL_APPROVED:      '✅ اعتماد نهائي',
                                             RETURNED_FOR_EDIT:   '⚠️ إعادة للتعديل',
                                             REJECTED:            '❌ رفض نهائي',
+                                            ISSUED:              '📜 إصدار نهائي',
                                         };
 
                                         return (
@@ -584,7 +622,7 @@ export default function ApprovalDetails() {
                                                             fontSize: 'var(--text-micro)', color: 'var(--text-muted)',
                                                             fontWeight: 600, flexShrink: 0,
                                                         }}>
-                                                            {new Date(step.timestamp).toLocaleDateString('ar-SA')}
+                                                            {formatApprovalTime(step.timestamp)}
                                                         </span>
                                                     </div>
                                                     <p style={{

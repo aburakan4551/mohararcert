@@ -130,7 +130,7 @@ export default function Login() {
                 minHeight: '100vh',
                 display: 'flex',
                 direction: 'rtl',
-                background: '#F5F7FA',
+                background: 'var(--bg-page)',
                 fontFamily: 'var(--font-sans)',
             }}
         >
@@ -294,7 +294,7 @@ export default function Login() {
                 alignItems: 'center',
                 justifyContent: 'center',
                 padding: '32px 24px',
-                background: '#F5F7FA',
+                background: 'var(--bg-page)',
             }}>
                 <motion.div
                     initial={{ opacity: 0, y: 24 }}
@@ -321,7 +321,7 @@ export default function Login() {
 
                     {/* Card */}
                     <div style={{
-                        background: 'white',
+                        background: 'var(--bg-surface)',
                         borderRadius: '24px',
                         border: '1px solid var(--border-default)',
                         boxShadow: '0 10px 35px rgba(0,0,0,0.08)',
@@ -381,8 +381,8 @@ export default function Login() {
                                             style={{
                                                 width: '100%',
                                                 padding: '11px 44px 11px 14px',
-                                                background: '#F9FAFB',
-                                                border: `1.5px solid ${error && !password ? '#EF4444' : 'rgba(0,0,0,0.10)'}`,
+                                                background: 'var(--bg-page)',
+                                                border: `1.5px solid ${error && !password ? '#EF4444' : 'var(--border-default)'}`,
                                                 borderRadius: '12px',
                                                 fontFamily: 'var(--font-sans)',
                                                 fontSize: '14px',
@@ -392,8 +392,8 @@ export default function Login() {
                                                 outline: 'none',
                                                 transition: 'all 0.15s',
                                             }}
-                                            onFocus={e => { e.target.style.borderColor = '#0FA958'; e.target.style.boxShadow = '0 0 0 3px rgba(15,169,88,0.12)'; e.target.style.background = 'white'; }}
-                                            onBlur={e => { e.target.style.borderColor = 'rgba(0,0,0,0.10)'; e.target.style.boxShadow = 'none'; e.target.style.background = '#F9FAFB'; }}
+                                            onFocus={e => { e.target.style.borderColor = '#0FA958'; e.target.style.boxShadow = '0 0 0 3px rgba(15,169,88,0.12)'; e.target.style.background = 'var(--bg-surface)'; }}
+                                            onBlur={e => { e.target.style.borderColor = 'var(--border-default)'; e.target.style.boxShadow = 'none'; e.target.style.background = 'var(--bg-page)'; }}
                                         />
                                     </div>
                                 </div>
@@ -438,8 +438,8 @@ export default function Login() {
                                             style={{
                                                 width: '100%',
                                                 padding: '11px 44px',
-                                                background: '#F9FAFB',
-                                                border: `1.5px solid ${error ? '#EF4444' : 'rgba(0,0,0,0.10)'}`,
+                                                background: 'var(--bg-page)',
+                                                border: `1.5px solid ${error ? '#EF4444' : 'var(--border-default)'}`,
                                                 borderRadius: '12px',
                                                 fontFamily: 'var(--font-sans)',
                                                 fontSize: '14px',
@@ -449,8 +449,8 @@ export default function Login() {
                                                 outline: 'none',
                                                 transition: 'all 0.15s',
                                             }}
-                                            onFocus={e => { e.target.style.borderColor = '#0FA958'; e.target.style.boxShadow = '0 0 0 3px rgba(15,169,88,0.12)'; e.target.style.background = 'white'; }}
-                                            onBlur={e => { e.target.style.borderColor = 'rgba(0,0,0,0.10)'; e.target.style.boxShadow = 'none'; e.target.style.background = '#F9FAFB'; }}
+                                            onFocus={e => { e.target.style.borderColor = '#0FA958'; e.target.style.boxShadow = '0 0 0 3px rgba(15,169,88,0.12)'; e.target.style.background = 'var(--bg-surface)'; }}
+                                            onBlur={e => { e.target.style.borderColor = 'var(--border-default)'; e.target.style.boxShadow = 'none'; e.target.style.background = 'var(--bg-page)'; }}
                                         />
                                         <button
                                             type="button"
@@ -580,8 +580,8 @@ export default function Login() {
                                         style={{
                                             padding: '9px 10px',
                                             borderRadius: '10px',
-                                            background: '#F9FAFB',
-                                            border: '1.5px solid rgba(0,0,0,0.07)',
+                                            background: 'var(--bg-page)',
+                                            border: '1.5px solid var(--border-default)',
                                             fontSize: '11px', fontWeight: 700,
                                             color: 'var(--text-secondary)',
                                             cursor: 'pointer',
@@ -596,8 +596,8 @@ export default function Login() {
                                             e.currentTarget.style.color = 'var(--color-primary-700)';
                                         }}
                                         onMouseLeave={e => {
-                                            e.currentTarget.style.background = '#F9FAFB';
-                                            e.currentTarget.style.borderColor = 'rgba(0,0,0,0.07)';
+                                            e.currentTarget.style.background = 'var(--bg-page)';
+                                            e.currentTarget.style.borderColor = 'var(--border-default)';
                                             e.currentTarget.style.color = 'var(--text-secondary)';
                                         }}
                                     >

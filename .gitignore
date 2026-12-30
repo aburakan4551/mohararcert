@@ -9,3 +9,8 @@ pnpm-debug.log*
 
 # 🔒 Secure Credentials Isolation
 users.md
+
+# Local environment files
+.env
+.env.*
+!.env.example

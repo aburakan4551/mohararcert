@@ -54,6 +54,13 @@ export const dbService = {
         return provider.certificates.transitionWorkflow(id, 'RETURNED_FOR_EDIT', user, comments || 'تمت الإعادة للتعديل مع الملاحظات');
     },
 
+    // Final issue, only possible once every required party has signed
+    issue: async (id, user) => provider.certificates.issue(id, user),
+
+    // Corrections of approved certificates: the engine accepts them from the system administrator only
+    correct: (id, input, options) => provider.certificates.correct(id, input, options),
+    restoreRevision: (id, revision, options) => provider.certificates.restoreRevision(id, revision, options),
+
     archive: async (id, user) => {
         return provider.certificates.transitionWorkflow(id, 'ARCHIVED', user, 'تم ترحيل المعاملة للأرشيف النهائي');
     }

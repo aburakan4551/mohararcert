@@ -9,6 +9,8 @@ import { dbService, templateService, auditService } from '../services/db';
 import { useNavigate } from 'react-router-dom';
 import { exportSinglePDF, printElements } from '../utils/pdfExport';
 import TemplateRenderer from '../engine/TemplateRenderer/TemplateRenderer';
+import { buildCertificateContext, getApprovedRenderSettings, resolveCertificateTemplate } from '../engine/CertificateView/certificateView';
+import { getApprovalStage } from '../engine/ApprovalEngine/approvalState';
 import { getRecipientDisplayName } from '../engine/FieldEngine/FieldEngine';
 import {
     Archive, Search, FileText, Download, Printer,
@@ -88,7 +90,7 @@ export default function ArchivePage() {
 
     const handleInspect = (c) => {
         setActiveCert(c);
-        setActiveTemplate(c.frozenTemplate || templates.find(t => t.id === c.templateId) || null);
+        setActiveTemplate(resolveCertificateTemplate(c, templates));
         logger.api(`معاينة شهادة: ${c.serial}`);
     };
 
@@ -113,23 +115,7 @@ export default function ArchivePage() {
         printElements([certRef.current], `شهادة — ${dispName}`);
     };
 
-    const certData = activeCert ? {
-        recipientName: getRecipientDisplayName(activeCert),
-        event: activeCert.event,
-        date: activeCert.date,
-        serial: activeCert.serial,
-        recipient_name: getRecipientDisplayName(activeCert),
-        certificate_title: 'شهادة شكر وتقدير',
-        reason: activeCert.reasonText || activeCert.event,
-        serial_number: activeCert.serial,
-        qr_code: activeCert.showQR ? `CERT:${activeCert.serial}|${getRecipientDisplayName(activeCert)}|STATUS:${activeCert.status}` : '',
-        certificateSnapshot: activeCert.certificateSnapshot,
-        assistantSnapshot: activeCert.assistantSnapshot,
-        managerSnapshot: activeCert.managerSnapshot,
-        formFields: activeCert.formFields,
-        formValues: activeCert.formValues,
-        status: activeCert.status
-    } : null;
+    const certData = activeCert ? buildCertificateContext(activeCert) : null;
 
     /* ── Table Columns ── */
     const columns = [
@@ -179,7 +165,7 @@ export default function ArchivePage() {
             key: 'status',
             label: 'الحالة',
             sortable: false,
-            render: () => <Badge variant="success" dot>معتمد نهائياً</Badge>,
+            render: (_, row) => <Badge variant={getApprovalStage(row).variant} dot>{getApprovalStage(row).label}</Badge>,
         },
         {
             key: 'actions',
@@ -234,6 +220,11 @@ export default function ArchivePage() {
                 actions={
                     activeCert && (
                         <>
+                            {user.role === 'SUPER_ADMIN' && (
+                                <Button variant="outline" size="sm" onClick={() => navigate(`/approvals/${activeCert.id}?correct=1`)}>
+                                    تصحيح شهادة معتمدة
+                                </Button>
+                            )}
                             <Button variant="outline" size="sm" onClick={handlePrint} leftIcon={Printer}>
                                 طباعة
                             </Button>
@@ -404,7 +395,7 @@ export default function ArchivePage() {
                                                 template={activeTemplate}
                                                 dataContext={certData}
                                                 width={isPortrait ? 793.7 : 1122.5}
-                                                settings={activeCert.managerSnapshot || activeCert.assistantSnapshot || settings}
+                                                settings={getApprovedRenderSettings(activeCert, settings)}
                                             />
                                         </div>
                                     </div>

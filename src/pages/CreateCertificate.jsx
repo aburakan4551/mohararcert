@@ -13,6 +13,7 @@ import { Save, Send, LayoutTemplate, QrCode, FileSpreadsheet, UserPlus, Database
 import TemplateRenderer from '../engine/TemplateRenderer/TemplateRenderer';
 import { getRecipientDisplayName, extractPrefixAndName, buildCertificateSnapshot } from '../engine/FieldEngine/FieldEngine';
 import ExcelImporter from '../components/ExcelImporter';
+import NamesImporter from '../components/NamesImporter';
 import { Card, CardHeader, CardContent } from '../ui/cards/Card';
 import { Button } from '../ui/components/Button';
 import PageHeader from '../ui/layouts/PageHeader';
@@ -92,6 +93,11 @@ export default function CreateCertificate() {
 
     // Bulk State
     const [bulkNames, setBulkNames] = useState([]);
+    const [separatePrefix, setSeparatePrefix] = useState(false); // earlier import: names + a title column
+
+    // Names imported as written keep that rule when the draft is edited later
+    const [nameVerbatim, setNameVerbatim] = useState(false);
+    const resolveName = (name, prefix, verbatim) => (verbatim ? { prefix: '', rawName: name } : extractPrefixAndName(name, prefix, officialTitles));
     const [bulkPreviewIndex, setBulkPreviewIndex] = useState(0);
     const [bulkProgress, setBulkProgress] = useState(0);
 
@@ -127,8 +133,13 @@ export default function CreateCertificate() {
     useEffect(() => {
         if (editId) {
             dbService.getById(editId).then(cert => {
+                if (cert && ['PENDING_APPROVAL', 'APPROVED_BY_ASSISTANT', 'FINAL_APPROVED', 'ARCHIVED'].includes(cert.status)) {
+                    navigate(`/approvals/${cert.id}`, { replace: true }); // not editable: show it as it is
+                    return;
+                }
                 if (cert) {
-                    const resolved = extractPrefixAndName(cert.recipientName, cert.prefix, officialTitles);
+                    const resolved = resolveName(cert.recipientName, cert.prefix, cert.nameVerbatim);
+                    setNameVerbatim(cert.nameVerbatim === true);
                     setFormData({
                         internalTitle: cert.internalTitle || '',
                         prefix: resolved.prefix,
@@ -155,7 +166,7 @@ export default function CreateCertificate() {
         setLoading(true);
         try {
             const finalSerial = serialInput.trim() || consumeSerial();
-            const resolved = extractPrefixAndName(formData.recipientName, formData.prefix, officialTitles);
+            const resolved = resolveName(formData.recipientName, formData.prefix, nameVerbatim);
             const finalPrefix = resolved.prefix;
             const finalName = resolved.rawName;
             const fullName = finalPrefix ? `${finalPrefix} ${finalName}` : finalName;
@@ -174,6 +185,7 @@ export default function CreateCertificate() {
                 creatorName: user.name,
                 prefix: finalPrefix,
                 rawName: finalName,
+                nameVerbatim,
                 certificateSnapshot: buildCertificateSnapshot(settings)
             };
 
@@ -211,11 +223,13 @@ export default function CreateCertificate() {
         try {
             const serials = consumeMultiple(bulkNames.length);
             const targetStatus = submitForApproval ? 'PENDING_APPROVAL' : 'DRAFT';
+            const batchId = `batch-${Date.now()}`;
+            const batchCreatedAt = new Date().toISOString();
 
             for (let i = 0; i < bulkNames.length; i++) {
                 const row = bulkNames[i];
                 // Resolve prefix and name using extractPrefixAndName to prevent duplicate prefixes
-                const resolved = extractPrefixAndName(row.name, row.prefix || formData.prefix, officialTitles);
+                const resolved = resolveName(row.name, row.prefix || formData.prefix, row.verbatim);
                 const finalPrefix = resolved.prefix;
                 const finalName = resolved.rawName;
 
@@ -228,11 +242,16 @@ export default function CreateCertificate() {
                     serial: serials[i],
                     showQR: formData.showQR,
                     templateId: selectedTemplateId,
-                    status: targetStatus,
+                    status: 'DRAFT', // submitting below records the preparer's signature
                     createdBy: user.id,
                     creatorName: user.name,
                     prefix: finalPrefix,
                     rawName: finalName,
+                    nameVerbatim: row.verbatim === true,
+                    batchId,
+                    batchName: formData.internalTitle || formData.event,
+                    batchIndex: i,
+                    batchCreatedAt,
                     certificateSnapshot: buildCertificateSnapshot(settings)
                 };
 
@@ -245,8 +264,8 @@ export default function CreateCertificate() {
             }
 
             await auditService.log('BULK_CREATE', user, `إنشاء دفعة من ${bulkNames.length} شهادة (${targetStatus})`);
-            alert(`تم ${submitForApproval ? 'إرسال' : 'حفظ'} الدفعة بنجاح!`);
-            navigate('/my-certificates');
+            alert(`تم ${submitForApproval ? 'إرسال' : 'حفظ'} الدفعة بنجاح! عدد الشهادات: ${bulkNames.length}`);
+            navigate(`/print-center?batch=${batchId}`);
         } catch (e) {
             alert('خطأ أثناء الحفظ الجماعي: ' + e.message);
         } finally {
@@ -261,19 +280,22 @@ export default function CreateCertificate() {
     if (mode === 'single') {
         previewName = getRecipientDisplayName({
             recipientName: formData.recipientName,
-            prefix: formData.prefix
+            prefix: formData.prefix,
+            nameVerbatim
         });
     } else if (bulkNames.length > 0) {
         const row = bulkNames[bulkPreviewIndex];
-        const resolved = extractPrefixAndName(row.name, row.prefix || formData.prefix, officialTitles);
+        const resolved = resolveName(row.name, row.prefix || formData.prefix, row.verbatim);
         previewName = getRecipientDisplayName({
             recipientName: resolved.rawName,
-            prefix: resolved.prefix
+            prefix: resolved.prefix,
+            nameVerbatim: row.verbatim
         });
     }
 
     const dataContext = {
         recipient_name: previewName,
+        recipient_verbatim: mode === 'single' ? nameVerbatim : bulkNames[bulkPreviewIndex]?.verbatim === true,
         certificate_title: 'شهادة شكر وتقدير',
         reason: formData.reason,
         date: formData.date,
@@ -362,6 +384,7 @@ export default function CreateCertificate() {
                                         <label style={{ fontSize: 'var(--text-micro)', fontWeight: 700 }}>اللقب</label>
                                         <select
                                             value={formData.prefix}
+                                            disabled={nameVerbatim}
                                             onChange={e => setFormData(p => ({ ...p, prefix: e.target.value }))}
                                             style={{ padding: '8px', border: '1px solid var(--border-default)', borderRadius: 'var(--radius-md)' }}
                                         >
@@ -393,7 +416,13 @@ export default function CreateCertificate() {
                         <Card>
                             <CardHeader><h3 style={{ fontSize: 'var(--text-body-sm)', fontWeight: 800 }}>استيراد الدفعة (Excel)</h3></CardHeader>
                             <CardContent style={{ display: 'flex', flexDirection: 'column', gap: '16px', padding: '16px' }}>
-                                <ExcelImporter onImport={(data) => { setBulkNames(data); setBulkPreviewIndex(0); }} />
+                                {separatePrefix
+                                    ? <ExcelImporter onImport={(data) => { setBulkNames(data); setBulkPreviewIndex(0); }} />
+                                    : <NamesImporter onImport={(data) => { setBulkNames(data); setBulkPreviewIndex(0); }} />}
+                                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--text-micro)', fontWeight: 600, color: 'var(--text-muted)', cursor: 'pointer' }}>
+                                    <input type="checkbox" checked={separatePrefix} disabled={loading} onChange={e => { setSeparatePrefix(e.target.checked); setBulkNames([]); setBulkPreviewIndex(0); }} />
+                                    ملف فيه عمود منفصل للقب (الطريقة السابقة)
+                                </label>
                                 {bulkNames.length > 0 && (
                                     <>
                                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'var(--color-success-bg)', color: 'var(--color-success)', padding: '8px 12px', borderRadius: 'var(--radius-md)', fontWeight: 800, fontSize: 'var(--text-micro)' }}>

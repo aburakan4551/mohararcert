@@ -9,6 +9,7 @@ import html2canvas from 'html2canvas';
 import { jsPDF } from 'jspdf';
 import TemplateRenderer from '../TemplateRenderer/TemplateRenderer';
 import { diagnosticsStore } from '../../utils/diagnosticsStore';
+import { ensureCertificateFonts } from '../TypographyEngine/certificateLayout';
 
 export class ExportEngine {
     /**
@@ -55,6 +56,8 @@ export class ExportEngine {
         try {
             // 2. Programmatically mount TemplateRenderer in virtual DOM
             root = createRoot(offscreenContainer);
+            // Text is measured and rasterised, so the fonts must be there first
+            await ensureCertificateFonts([...(template.fields || []), ...(template.pages || []).flatMap(p => p.fields || [])]);
 
             // Support multi-page templates schema if present
             const pages = template.pages || [{ pageNum: 1, ...template }];

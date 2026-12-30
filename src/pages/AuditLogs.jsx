@@ -63,6 +63,9 @@ export default function AuditLogs() {
             case 'LOGOUT':              return { variant: 'neutral', label: 'تسجيل خروج' };
             case 'CREATE_CERTIFICATE':  return { variant: 'info',    label: 'إنشاء شهادة' };
             case 'UPDATE_CERTIFICATE':  return { variant: 'warning', label: 'تحديث شهادة' };
+            case 'CORRECT_APPROVED':    return { variant: 'warning', label: 'تصحيح شهادة معتمدة' };
+            case 'RESTORE_REVISION':    return { variant: 'warning', label: 'استعادة نسخة سابقة' };
+            case 'ADMIN_ONLY_BLOCKED':  return { variant: 'danger',  label: 'محاولة ممنوعة' };
             case 'APPROVE_CERTIFICATE': return { variant: 'success', label: 'اعتماد إداري' };
             case 'REJECT_CERTIFICATE':  return { variant: 'danger',  label: 'رفض المعاملة' };
             case 'RETURN_FOR_EDIT':     return { variant: 'danger',  label: 'إرجاع للتعديل' };
@@ -140,6 +143,8 @@ export default function AuditLogs() {
                                     <option value="LOGIN">تسجيل دخول</option>
                                     <option value="CREATE_CERTIFICATE">إنشاء شهادة</option>
                                     <option value="APPROVE_CERTIFICATE">اعتماد إداري</option>
+                                    <option value="CORRECT_APPROVED">تصحيح شهادة معتمدة</option>
+                                    <option value="ADMIN_ONLY_BLOCKED">محاولة ممنوعة</option>
                                     <option value="EXPORT_PDF">تصدير PDF</option>
                                 </select>
                             </div>

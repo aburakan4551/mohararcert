@@ -7,6 +7,7 @@ import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { dbService } from '../services/db';
 import { useNavigate } from 'react-router-dom';
+import { getApprovalStage } from '../engine/ApprovalEngine/approvalState';
 import { getRecipientDisplayName } from '../engine/FieldEngine/FieldEngine';
 import {
     FileText, ArrowLeft, Hourglass, CheckCircle,
@@ -156,6 +157,7 @@ export default function MyCertificates() {
                                                     #{c.serial}
                                                 </code>
                                                 <Badge variant={theme.variant} dot>{theme.label}</Badge>
+                                                {!isEditable && c.status !== 'REJECTED' && <Badge variant={getApprovalStage(c).variant}>{getApprovalStage(c).label}</Badge>}
                                             </div>
                                             
                                             <h4 style={{ fontSize: 'var(--text-body-sm)', fontWeight: 800, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>

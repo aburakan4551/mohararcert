@@ -44,8 +44,8 @@ export default function SystemSettings() {
         orgLogo: settings?.orgLogo || '',
 
         // ── Official Certificate Texts ───────────────────────────────────
-        certificate_header_text: settings?.certificate_header_text || 'يتقدم فرع وزارة الصحة بمنطقة الحدود الشمالية بخالص الشكر والتقدير',
-        certificate_closing_text: settings?.certificate_closing_text || 'متمنين له/ـها دوام التوفيق والنجاح',
+        certificate_header_text: settings?.certificate_header_text || 'يتقدم فرع وزارة الصحة بمنطقة الحدود الشمالية بجزيل الشكر والتقدير',
+        certificate_closing_text: settings?.certificate_closing_text || 'سائلين المولى عز وجل له/لها التوفيق والسداد',
 
         // ── General Manager ─────────────────────────────────────────────
         general_manager_name: settings?.general_manager_name || settings?.directorName || '',

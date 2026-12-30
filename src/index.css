@@ -1,6 +1,14 @@
 @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;500;600;700;800;900&family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&family=Tajawal:wght@300;400;500;700;800&display=swap');
 @import "tailwindcss";
 
+/* Bundled so certificates never depend on the network or on installed fonts (Cairo Bold, SIL OFL 1.1) */
+@font-face {
+  font-family: 'Cairo Certificate';
+  src: url('/fonts/cairo-certificate-bold.woff') format('woff');
+  font-weight: 700;
+  font-display: block;
+}
+
 @theme {
   --font-sans: 'Cairo', 'IBM Plex Sans Arabic', 'Tajawal', sans-serif;
 }
@@ -1325,3 +1333,9 @@ select.prop-input option { background: #1c2333; color: white; }
 .custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(0,0,0,0.10); border-radius: 99px; }
 .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: rgba(15,169,88,0.3); }
 .dark .custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.12); }
+
+/* html2canvas measures text baselines with a 1px inline GIF; Tailwind's global
+   `img { display: block }` breaks that and pushes all text down in exported PDFs. */
+img[src^="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP"] {
+  display: inline !important;
+}

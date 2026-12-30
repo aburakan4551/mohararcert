@@ -233,6 +233,8 @@ export const injectData = (fieldId, dataContext) => {
  */
 export const getRecipientDisplayName = (cert) => {
     if (!cert) return '';
+    // Imported from Excel: printed exactly as written in the file
+    if (cert.nameVerbatim) return cert.recipientName || '';
     let name = (cert.recipientName || '').trim();
     let prefix = (cert.prefix || '').trim();
 
@@ -296,6 +298,17 @@ export const extractPrefixAndName = (inputName, selectedPrefix = '', officialTit
         prefix: finalPrefix,
         rawName: name
     };
+};
+
+/**
+ * Prints a titled recipient the way official certificates address them:
+ * "الزميل يوسف العنزي" → "للزميل / يوسف العنزي". Names without a known title are unchanged.
+ */
+export const formatAddressedName = (displayName, officialTitles = []) => {
+    const { prefix, rawName } = extractPrefixAndName(displayName, '', officialTitles || []);
+    if (!prefix || !rawName) return displayName;
+    const addressed = prefix.startsWith('ال') ? `لل${prefix.slice(2)}` : prefix;
+    return `${addressed} / ${rawName}`;
 };
 
 /**
